@@ -1,0 +1,340 @@
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import { createDevice, uid } from './catalog';
+import { emptyProject, sampleProject } from './sample';
+import type { Device, DeviceKind, Link, Port, Project, Rack, Selection, ViewId, Vlan } from './types';
+
+const HISTORY_LIMIT = 100;
+
+interface State {
+  project: Project;
+  past: Project[];
+  future: Project[];
+  view: ViewId;
+  selection: Selection;
+  theme: 'dark' | 'light';
+  /** Device whose faceplate is shown in the Ports view */
+  portsDeviceId: string | null;
+  showInfra: boolean;
+
+  setView: (v: ViewId) => void;
+  select: (s: Selection) => void;
+  toggleTheme: () => void;
+  setShowInfra: (v: boolean) => void;
+  openPorts: (deviceId: string) => void;
+
+  undo: () => void;
+  redo: () => void;
+  /** Push the current project onto the undo stack without changing it (used before drags). */
+  checkpoint: () => void;
+
+  setProjectName: (name: string) => void;
+  loadProject: (p: Project) => void;
+  newProject: () => void;
+  loadSample: () => void;
+
+  addDevice: (kind: DeviceKind, position: { x: number; y: number }) => string;
+  updateDevice: (id: string, patch: Partial<Device>) => void;
+  moveDevices: (positions: Record<string, { x: number; y: number }>) => void;
+  removeDevices: (ids: string[]) => void;
+  duplicateDevice: (id: string) => string | null;
+
+  addLink: (source: string, target: string, sourcePort?: string, targetPort?: string) => string | null;
+  updateLink: (id: string, patch: Partial<Link>) => void;
+  removeLinks: (ids: string[]) => void;
+
+  updatePorts: (deviceId: string, portIds: string[], patch: Partial<Port>) => void;
+  addPorts: (deviceId: string, ports: Port[]) => void;
+  removePort: (deviceId: string, portId: string) => void;
+
+  addRack: () => string;
+  updateRack: (id: string, patch: Partial<Rack>) => void;
+  removeRack: (id: string) => void;
+  placeInRack: (deviceId: string, rackId: string, u: number) => boolean;
+  unrack: (deviceId: string) => void;
+
+  upsertVlan: (v: Vlan, previousId?: number) => void;
+  removeVlan: (id: number) => void;
+}
+
+/** Returns true if a device of height h fits at position u in rack, ignoring `ignoreId`. */
+export function rackFits(project: Project, rackId: string, u: number, h: number, ignoreId?: string): boolean {
+  const rack = project.racks.find((r) => r.id === rackId);
+  if (!rack) return false;
+  const hh = Math.max(1, h);
+  if (u < 1 || u + hh - 1 > rack.heightU) return false;
+  return !project.devices.some((d) => {
+    if (d.id === ignoreId || d.rack?.rackId !== rackId) return false;
+    const a = d.rack.u;
+    const b = a + Math.max(1, d.heightU) - 1;
+    return u <= b && u + hh - 1 >= a;
+  });
+}
+
+export function usedPortIds(links: Link[]): Set<string> {
+  const s = new Set<string>();
+  for (const l of links) {
+    if (l.sourcePort) s.add(l.sourcePort);
+    if (l.targetPort) s.add(l.targetPort);
+  }
+  return s;
+}
+
+function pickFreePort(device: Device, used: Set<string>): Port | undefined {
+  const free = device.ports.filter((p) => !used.has(p.id) && p.status !== 'disabled');
+  return free.find((p) => p.kind !== 'mgmt' && p.kind !== 'console') ?? free[0];
+}
+
+export const useStore = create<State>()(
+  persist(
+    (set, get) => {
+      /** Apply a change to the project, recording history unless record === false. */
+      const mutate = (fn: (p: Project) => Project, record = true) => {
+        const { project, past } = get();
+        const next = fn(project);
+        if (next === project) return;
+        set(
+          record
+            ? { project: next, past: [...past, project].slice(-HISTORY_LIMIT), future: [] }
+            : { project: next },
+        );
+      };
+      const mapDevice = (id: string, fn: (d: Device) => Device) => (p: Project) => ({
+        ...p,
+        devices: p.devices.map((d) => (d.id === id ? fn(d) : d)),
+      });
+
+      return {
+        project: sampleProject(),
+        past: [],
+        future: [],
+        view: 'topology',
+        selection: null,
+        theme: 'dark',
+        portsDeviceId: null,
+        showInfra: false,
+
+        setView: (view) => set({ view }),
+        select: (selection) => set({ selection }),
+        toggleTheme: () => set({ theme: get().theme === 'dark' ? 'light' : 'dark' }),
+        setShowInfra: (showInfra) => set({ showInfra }),
+        openPorts: (deviceId) => set({ portsDeviceId: deviceId, view: 'ports', selection: { type: 'device', id: deviceId } }),
+
+        undo: () => {
+          const { past, project, future } = get();
+          if (!past.length) return;
+          set({ project: past[past.length - 1], past: past.slice(0, -1), future: [project, ...future] });
+        },
+        redo: () => {
+          const { past, project, future } = get();
+          if (!future.length) return;
+          set({ project: future[0], future: future.slice(1), past: [...past, project] });
+        },
+        checkpoint: () => {
+          const { past, project } = get();
+          set({ past: [...past, project].slice(-HISTORY_LIMIT), future: [] });
+        },
+
+        setProjectName: (name) => mutate((p) => ({ ...p, name })),
+        loadProject: (project) => {
+          get().checkpoint();
+          set({ project, selection: null, portsDeviceId: null });
+        },
+        newProject: () => get().loadProject(emptyProject()),
+        loadSample: () => get().loadProject(sampleProject()),
+
+        addDevice: (kind, position) => {
+          const d = createDevice(kind, position, get().project.devices);
+          mutate((p) => ({ ...p, devices: [...p.devices, d] }));
+          set({ selection: { type: 'device', id: d.id } });
+          return d.id;
+        },
+        updateDevice: (id, patch) => mutate(mapDevice(id, (d) => ({ ...d, ...patch }))),
+        moveDevices: (positions) =>
+          mutate(
+            (p) => ({
+              ...p,
+              devices: p.devices.map((d) => (positions[d.id] ? { ...d, position: positions[d.id] } : d)),
+            }),
+            false,
+          ),
+        removeDevices: (ids) => {
+          const del = new Set(ids);
+          mutate((p) => {
+            const removedLinks = p.links.filter((l) => del.has(l.source) || del.has(l.target));
+            const freed = usedPortIds(removedLinks);
+            return {
+              ...p,
+              devices: p.devices
+                .filter((d) => !del.has(d.id))
+                .map((d) =>
+                  d.ports.some((pt) => freed.has(pt.id))
+                    ? { ...d, ports: d.ports.map((pt) => (freed.has(pt.id) ? { ...pt, status: 'down' as const } : pt)) }
+                    : d,
+                ),
+              links: p.links.filter((l) => !del.has(l.source) && !del.has(l.target)),
+            };
+          });
+          const sel = get().selection;
+          if (sel && del.has(sel.id)) set({ selection: null });
+          if (get().portsDeviceId && del.has(get().portsDeviceId!)) set({ portsDeviceId: null });
+        },
+        duplicateDevice: (id) => {
+          const src = get().project.devices.find((d) => d.id === id);
+          if (!src) return null;
+          const copy: Device = {
+            ...structuredClone(src),
+            id: uid('d'),
+            name: `${src.name}-copy`,
+            position: { x: src.position.x + 40, y: src.position.y + 40 },
+            rack: undefined,
+          };
+          copy.ports = copy.ports.map((p) => ({ ...p, id: uid('p'), status: p.status === 'up' ? 'down' : p.status }));
+          mutate((p) => ({ ...p, devices: [...p.devices, copy] }));
+          set({ selection: { type: 'device', id: copy.id } });
+          return copy.id;
+        },
+
+        addLink: (source, target, sourcePort, targetPort) => {
+          if (source === target) return null;
+          const { project } = get();
+          const used = usedPortIds(project.links);
+          const a = project.devices.find((d) => d.id === source);
+          const b = project.devices.find((d) => d.id === target);
+          if (!a || !b) return null;
+          const sp = sourcePort ? a.ports.find((p) => p.id === sourcePort) : pickFreePort(a, used);
+          const tp = targetPort ? b.ports.find((p) => p.id === targetPort) : pickFreePort(b, used);
+          const fiber = [sp, tp].some((p) => p && (p.kind === 'sfp' || p.kind === 'qsfp'));
+          const link: Link = {
+            id: uid('l'),
+            source,
+            target,
+            sourcePort: sp?.id,
+            targetPort: tp?.id,
+            type: a.kind === 'cloud' && b.kind === 'cloud' ? 'vpn' : fiber ? 'fiber' : 'ethernet',
+            speed: sp?.speed ?? tp?.speed ?? '1G',
+          };
+          const live = new Set([sp?.id, tp?.id].filter(Boolean) as string[]);
+          mutate((p) => ({
+            ...p,
+            links: [...p.links, link],
+            devices: p.devices.map((d) =>
+              d.id === source || d.id === target
+                ? { ...d, ports: d.ports.map((pt) => (live.has(pt.id) ? { ...pt, status: 'up' as const } : pt)) }
+                : d,
+            ),
+          }));
+          set({ selection: { type: 'link', id: link.id } });
+          return link.id;
+        },
+        updateLink: (id, patch) =>
+          mutate((p) => {
+            const old = p.links.find((l) => l.id === id);
+            if (!old) return p;
+            const next = { ...old, ...patch };
+            // Keep port status in sync when a link is re-patched to different ports
+            const freed = new Set([old.sourcePort, old.targetPort].filter((x) => x && x !== next.sourcePort && x !== next.targetPort));
+            const live = new Set([next.sourcePort, next.targetPort].filter(Boolean));
+            return {
+              ...p,
+              links: p.links.map((l) => (l.id === id ? next : l)),
+              devices: p.devices.map((d) =>
+                d.id === next.source || d.id === next.target
+                  ? {
+                      ...d,
+                      ports: d.ports.map((pt) =>
+                        live.has(pt.id) ? { ...pt, status: 'up' as const } : freed.has(pt.id) ? { ...pt, status: 'down' as const } : pt,
+                      ),
+                    }
+                  : d,
+              ),
+            };
+          }),
+        removeLinks: (ids) => {
+          const del = new Set(ids);
+          mutate((p) => {
+            const freed = usedPortIds(p.links.filter((l) => del.has(l.id)));
+            return {
+              ...p,
+              links: p.links.filter((l) => !del.has(l.id)),
+              devices: p.devices.map((d) =>
+                d.ports.some((pt) => freed.has(pt.id))
+                  ? { ...d, ports: d.ports.map((pt) => (freed.has(pt.id) ? { ...pt, status: 'down' as const } : pt)) }
+                  : d,
+              ),
+            };
+          });
+          const sel = get().selection;
+          if (sel?.type === 'link' && del.has(sel.id)) set({ selection: null });
+        },
+
+        updatePorts: (deviceId, portIds, patch) => {
+          const ids = new Set(portIds);
+          mutate(mapDevice(deviceId, (d) => ({ ...d, ports: d.ports.map((p) => (ids.has(p.id) ? { ...p, ...patch } : p)) })));
+        },
+        addPorts: (deviceId, ports) => mutate(mapDevice(deviceId, (d) => ({ ...d, ports: [...d.ports, ...ports] }))),
+        removePort: (deviceId, portId) =>
+          mutate((p) => ({
+            ...p,
+            devices: p.devices.map((d) => (d.id === deviceId ? { ...d, ports: d.ports.filter((x) => x.id !== portId) } : d)),
+            links: p.links.map((l) => ({
+              ...l,
+              sourcePort: l.sourcePort === portId ? undefined : l.sourcePort,
+              targetPort: l.targetPort === portId ? undefined : l.targetPort,
+            })),
+          })),
+
+        addRack: () => {
+          const n = get().project.racks.length + 1;
+          const rack: Rack = { id: uid('r'), name: `Rack ${String(n).padStart(2, '0')}`, heightU: 42, location: '' };
+          mutate((p) => ({ ...p, racks: [...p.racks, rack] }));
+          set({ selection: { type: 'rack', id: rack.id } });
+          return rack.id;
+        },
+        updateRack: (id, patch) => mutate((p) => ({ ...p, racks: p.racks.map((r) => (r.id === id ? { ...r, ...patch } : r)) })),
+        removeRack: (id) => {
+          mutate((p) => ({
+            ...p,
+            racks: p.racks.filter((r) => r.id !== id),
+            devices: p.devices.map((d) => (d.rack?.rackId === id ? { ...d, rack: undefined } : d)),
+          }));
+          if (get().selection?.id === id) set({ selection: null });
+        },
+        placeInRack: (deviceId, rackId, u) => {
+          const { project } = get();
+          const d = project.devices.find((x) => x.id === deviceId);
+          if (!d || !rackFits(project, rackId, u, d.heightU, deviceId)) return false;
+          mutate(mapDevice(deviceId, (x) => ({ ...x, heightU: Math.max(1, x.heightU), rack: { rackId, u } })));
+          return true;
+        },
+        unrack: (deviceId) => mutate(mapDevice(deviceId, (d) => ({ ...d, rack: undefined }))),
+
+        upsertVlan: (v, previousId) =>
+          mutate((p) => {
+            const key = previousId ?? v.id;
+            const exists = p.vlans.some((x) => x.id === key);
+            const vlans = exists ? p.vlans.map((x) => (x.id === key ? v : x)) : [...p.vlans, v];
+            vlans.sort((a, b) => a.id - b.id);
+            // Renumbering a VLAN updates every port that used the old id
+            const devices =
+              previousId !== undefined && previousId !== v.id
+                ? p.devices.map((d) => ({ ...d, ports: d.ports.map((pt) => (pt.vlan === previousId ? { ...pt, vlan: v.id } : pt)) }))
+                : p.devices;
+            return { ...p, vlans, devices };
+          }),
+        removeVlan: (id) =>
+          mutate((p) => ({
+            ...p,
+            vlans: p.vlans.filter((v) => v.id !== id),
+            devices: p.devices.map((d) => ({ ...d, ports: d.ports.map((pt) => (pt.vlan === id ? { ...pt, vlan: 1 } : pt)) })),
+          })),
+      };
+    },
+    {
+      name: 'netcanvas-v1',
+      partialize: (s) => ({ project: s.project, theme: s.theme, view: s.view, showInfra: s.showInfra }),
+    },
+  ),
+);
+
+export const useProject = () => useStore((s) => s.project);

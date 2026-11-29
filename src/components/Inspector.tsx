@@ -1,0 +1,331 @@
+import { ArrowLeftRight, Copy, EthernetPort, Server, Trash2 } from 'lucide-react';
+import { KINDS, LINK_STYLES, STATUS_COLORS } from '../catalog';
+import { rackFits, useStore, usedPortIds } from '../store';
+import type { Device, DeviceStatus, Link, LinkType, Project, Rack } from '../types';
+import { DeviceIcon } from './DeviceIcon';
+import { Field, Segmented, Select, TextInput } from './fields';
+
+const SPEEDS = ['100M', '1G', '2.5G', '5G', '10G', '25G', '40G', '100G', 'Wi-Fi 6', 'Wi-Fi 7', 'IPsec', 'WireGuard'];
+
+export function Inspector() {
+  const project = useStore((s) => s.project);
+  const selection = useStore((s) => s.selection);
+
+  let body;
+  if (selection?.type === 'device') {
+    const d = project.devices.find((x) => x.id === selection.id);
+    body = d ? <DeviceInspector device={d} project={project} /> : null;
+  } else if (selection?.type === 'link') {
+    const l = project.links.find((x) => x.id === selection.id);
+    body = l ? <LinkInspector link={l} project={project} /> : null;
+  } else if (selection?.type === 'rack') {
+    const r = project.racks.find((x) => x.id === selection.id);
+    body = r ? <RackInspector rack={r} project={project} /> : null;
+  }
+  return <aside className="inspector panel">{body ?? <ProjectOverview project={project} />}</aside>;
+}
+
+function ProjectOverview({ project }: { project: Project }) {
+  const { setProjectName } = useStore.getState();
+  const byKind = Object.entries(
+    project.devices.reduce<Record<string, number>>((acc, d) => ((acc[d.kind] = (acc[d.kind] ?? 0) + 1), acc), {}),
+  ).sort((a, b) => b[1] - a[1]);
+  const ports = project.devices.flatMap((d) => d.ports);
+  const up = ports.filter((p) => p.status === 'up').length;
+  const status = (s: DeviceStatus) => project.devices.filter((d) => d.status === s).length;
+  return (
+    <div className="inspector-body">
+      <div className="panel-title">Project</div>
+      <Field label="Name">
+        <TextInput value={project.name} onCommit={setProjectName} />
+      </Field>
+      <div className="stat-grid">
+        <Stat label="Devices" value={project.devices.length} />
+        <Stat label="Links" value={project.links.length} />
+        <Stat label="Racks" value={project.racks.length} />
+        <Stat label="Ports in use" value={`${up}/${ports.length}`} />
+      </div>
+      <div className="health">
+        {(['online', 'warning', 'offline'] as const).map((s) => (
+          <div key={s} className="health-row">
+            <span className="status-dot static" style={{ background: STATUS_COLORS[s] }} />
+            <span className="cap">{s}</span>
+            <span className="health-bar">
+              <span style={{ width: `${(status(s) / Math.max(1, project.devices.length)) * 100}%`, background: STATUS_COLORS[s] }} />
+            </span>
+            <b>{status(s)}</b>
+          </div>
+        ))}
+      </div>
+      <div className="section-title">Inventory</div>
+      <div className="inventory">
+        {byKind.map(([k, n]) => (
+          <div key={k} className="inventory-row">
+            <DeviceIcon kind={k as Device['kind']} size={24} radius={7} />
+            <span>{KINDS[k as Device['kind']].label}</span>
+            <b>{n}</b>
+          </div>
+        ))}
+      </div>
+      <p className="muted small">Select a device, link or rack to edit it.</p>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div className="stat">
+      <div className="stat-value">{value}</div>
+      <div className="stat-label">{label}</div>
+    </div>
+  );
+}
+
+function DeviceInspector({ device: d, project }: { device: Device; project: Project }) {
+  const { updateDevice, removeDevices, duplicateDevice, openPorts, placeInRack, unrack, select } = useStore.getState();
+  const meta = KINDS[d.kind];
+  const links = project.links.filter((l) => l.source === d.id || l.target === d.id);
+  const devs = new Map(project.devices.map((x) => [x.id, x]));
+  const rack = d.rack ? project.racks.find((r) => r.id === d.rack!.rackId) : undefined;
+
+  const firstFreeU = (r: Rack) => {
+    for (let u = r.heightU - Math.max(1, d.heightU) + 1; u >= 1; u--) if (rackFits(project, r.id, u, d.heightU, d.id)) return u;
+    return null;
+  };
+
+  return (
+    <div className="inspector-body">
+      <div className="inspector-head">
+        <DeviceIcon kind={d.kind} size={46} />
+        <div>
+          <div className="inspector-name">{d.name}</div>
+          <div className="muted small">{meta.label}</div>
+        </div>
+      </div>
+      <div className="row-actions">
+        {d.ports.length > 0 && (
+          <button className="btn" onClick={() => openPorts(d.id)}>
+            <EthernetPort size={14} /> Ports
+          </button>
+        )}
+        <button className="btn" onClick={() => duplicateDevice(d.id)} title="Duplicate">
+          <Copy size={14} />
+        </button>
+        <button className="btn danger" onClick={() => removeDevices([d.id])} title="Delete">
+          <Trash2 size={14} />
+        </button>
+      </div>
+
+      <Field label="Hostname">
+        <TextInput value={d.name} onCommit={(name) => updateDevice(d.id, { name })} />
+      </Field>
+      <div className="field-row">
+        <Field label="IP address">
+          <TextInput mono value={d.ip} placeholder="10.0.0.1" onCommit={(ip) => updateDevice(d.id, { ip })} />
+        </Field>
+        <Field label="Model">
+          <TextInput value={d.model} onCommit={(model) => updateDevice(d.id, { model })} />
+        </Field>
+      </div>
+      <Field label="Status">
+        <Segmented<DeviceStatus>
+          value={d.status}
+          onChange={(status) => updateDevice(d.id, { status })}
+          options={(['online', 'warning', 'offline'] as const).map((s) => ({ value: s, label: s, color: STATUS_COLORS[s] }))}
+        />
+      </Field>
+
+      {meta.rackable && (
+        <>
+          <div className="section-title">
+            <Server size={13} /> Rack placement
+          </div>
+          <div className="field-row">
+            <Field label="Rack">
+              <Select<string>
+                value={d.rack?.rackId ?? ''}
+                onChange={(rid) => {
+                  if (!rid) return unrack(d.id);
+                  const r = project.racks.find((x) => x.id === rid)!;
+                  const u = firstFreeU(r);
+                  if (u) placeInRack(d.id, rid, u);
+                  else alert(`No ${d.heightU}U gap free in ${r.name}`);
+                }}
+                options={[
+                  { value: '', label: '— Not racked —' },
+                  ...project.racks.map((r) => ({ value: r.id, label: r.name })),
+                ]}
+              />
+            </Field>
+            <Field label="Height (U)">
+              <Select<number>
+                value={Math.max(1, d.heightU)}
+                onChange={(h) => {
+                  if (d.rack && !rackFits(project, d.rack.rackId, d.rack.u, h, d.id)) return alert('Not enough space at this position');
+                  updateDevice(d.id, { heightU: h });
+                }}
+                options={[1, 2, 3, 4, 5, 6, 8, 10].map((n) => ({ value: n, label: `${n}U` }))}
+              />
+            </Field>
+          </div>
+          {rack && d.rack && (
+            <Field label="Position" hint={`Occupies U${d.rack.u}${d.heightU > 1 ? `–U${d.rack.u + d.heightU - 1}` : ''} in ${rack.name}`}>
+              <Select<number>
+                value={d.rack.u}
+                onChange={(u) => placeInRack(d.id, rack.id, u)}
+                options={Array.from({ length: rack.heightU - Math.max(1, d.heightU) + 1 }, (_, i) => rack.heightU - Math.max(1, d.heightU) + 1 - i).map((u) => ({
+                  value: u,
+                  label: `U${u}`,
+                  disabled: !rackFits(project, rack.id, u, d.heightU, d.id),
+                }))}
+              />
+            </Field>
+          )}
+        </>
+      )}
+
+      <div className="section-title">
+        <ArrowLeftRight size={13} /> Connections ({links.length})
+      </div>
+      <div className="conn-list">
+        {links.length === 0 && <div className="muted small">No links yet. Drag from this device's edge on the canvas.</div>}
+        {links.map((l) => {
+          const mine = l.source === d.id ? l.sourcePort : l.targetPort;
+          const otherId = l.source === d.id ? l.target : l.source;
+          const theirs = l.source === d.id ? l.targetPort : l.sourcePort;
+          const other = devs.get(otherId);
+          return (
+            <button key={l.id} className="conn" onClick={() => select({ type: 'link', id: l.id })}>
+              <span className="conn-line" style={{ background: LINK_STYLES[l.type].color }} />
+              <span className="mono">{d.ports.find((p) => p.id === mine)?.name ?? '—'}</span>
+              <span className="muted">→</span>
+              <span className="conn-target">
+                {other?.name}
+                <span className="mono muted"> {other?.ports.find((p) => p.id === theirs)?.name ?? ''}</span>
+              </span>
+              <span className="conn-speed">{l.speed}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <Field label="Notes">
+        <TextInput multiline value={d.notes} placeholder="Serial, warranty, owner…" onCommit={(notes) => updateDevice(d.id, { notes })} />
+      </Field>
+    </div>
+  );
+}
+
+function LinkInspector({ link: l, project }: { link: Link; project: Project }) {
+  const { updateLink, removeLinks, select } = useStore.getState();
+  const s = project.devices.find((d) => d.id === l.source);
+  const t = project.devices.find((d) => d.id === l.target);
+  if (!s || !t) return null;
+  const used = usedPortIds(project.links.filter((x) => x.id !== l.id));
+  const portOpts = (d: Device) => [
+    { value: '', label: '— unassigned —' },
+    ...d.ports.map((p) => ({ value: p.id, label: `${p.name}  (${p.speed}${used.has(p.id) ? ', in use' : ''})`, disabled: used.has(p.id) })),
+  ];
+  const end = (d: Device, port: string | undefined, key: 'sourcePort' | 'targetPort') => (
+    <div className="link-end">
+      <button className="link-end-dev" onClick={() => select({ type: 'device', id: d.id })}>
+        <DeviceIcon kind={d.kind} size={30} radius={9} />
+        <div>
+          <div className="strong">{d.name}</div>
+          <div className="muted small mono">{d.ip}</div>
+        </div>
+      </button>
+      <Select<string> value={port ?? ''} options={portOpts(d)} onChange={(v) => updateLink(l.id, { [key]: v || undefined })} />
+    </div>
+  );
+  return (
+    <div className="inspector-body">
+      <div className="panel-title">Link</div>
+      {end(s, l.sourcePort, 'sourcePort')}
+      <div className="link-mid" style={{ ['--c' as string]: LINK_STYLES[l.type].color }}>
+        <span />
+        {l.speed}
+        <span />
+      </div>
+      {end(t, l.targetPort, 'targetPort')}
+      <Field label="Medium">
+        <Segmented<LinkType>
+          value={l.type}
+          onChange={(type) => updateLink(l.id, { type })}
+          options={(Object.keys(LINK_STYLES) as LinkType[]).map((k) => ({
+            value: k,
+            label: LINK_STYLES[k].label.split(' ')[0],
+            color: LINK_STYLES[k].color,
+          }))}
+        />
+      </Field>
+      <div className="field-row">
+        <Field label="Speed">
+          <Select<string>
+            value={l.speed}
+            onChange={(speed) => updateLink(l.id, { speed })}
+            options={[...new Set([l.speed, ...SPEEDS])].map((x) => ({ value: x, label: x }))}
+          />
+        </Field>
+        <Field label="Label">
+          <TextInput value={l.label ?? ''} placeholder="e.g. Uplink" onCommit={(label) => updateLink(l.id, { label: label || undefined })} />
+        </Field>
+      </div>
+      <button className="btn danger wide" onClick={() => removeLinks([l.id])}>
+        <Trash2 size={14} /> Delete link
+      </button>
+    </div>
+  );
+}
+
+function RackInspector({ rack, project }: { rack: Rack; project: Project }) {
+  const { updateRack, removeRack, select } = useStore.getState();
+  const devices = project.devices.filter((d) => d.rack?.rackId === rack.id).sort((a, b) => b.rack!.u - a.rack!.u);
+  const used = devices.reduce((s, d) => s + Math.max(1, d.heightU), 0);
+  const minHeight = Math.max(1, ...devices.map((d) => d.rack!.u + Math.max(1, d.heightU) - 1));
+  return (
+    <div className="inspector-body">
+      <div className="panel-title">Rack</div>
+      <Field label="Name">
+        <TextInput value={rack.name} onCommit={(name) => updateRack(rack.id, { name })} />
+      </Field>
+      <div className="field-row">
+        <Field label="Height">
+          <Select<number>
+            value={rack.heightU}
+            onChange={(heightU) => updateRack(rack.id, { heightU })}
+            options={[6, 9, 12, 18, 24, 27, 32, 36, 42, 45, 48].map((n) => ({ value: n, label: `${n}U`, disabled: n < minHeight }))}
+          />
+        </Field>
+        <Field label="Location">
+          <TextInput value={rack.location} placeholder="Room / row" onCommit={(location) => updateRack(rack.id, { location })} />
+        </Field>
+      </div>
+      <div className="util">
+        <div className="util-head">
+          <span>Utilization</span>
+          <b>
+            {used}U / {rack.heightU}U · {Math.round((used / rack.heightU) * 100)}%
+          </b>
+        </div>
+        <div className="util-bar">
+          <span style={{ width: `${(used / rack.heightU) * 100}%` }} />
+        </div>
+      </div>
+      <div className="section-title">Contents</div>
+      <div className="inventory">
+        {devices.map((d) => (
+          <button key={d.id} className="inventory-row clickable" onClick={() => select({ type: 'device', id: d.id })}>
+            <DeviceIcon kind={d.kind} size={24} radius={7} />
+            <span>{d.name}</span>
+            <b className="mono">U{d.rack!.u}</b>
+          </button>
+        ))}
+        {!devices.length && <div className="muted small">Empty rack. Drag devices into it.</div>}
+      </div>
+      <button className="btn danger wide" onClick={() => removeRack(rack.id)}>
+        <Trash2 size={14} /> Delete rack
+      </button>
+    </div>
+  );
+}

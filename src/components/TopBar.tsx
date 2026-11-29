@@ -1,0 +1,104 @@
+import { Download, EthernetPort, FilePlus2, Moon, Redo2, Server, Sparkles, Sun, Undo2, Upload, Workflow } from 'lucide-react';
+import { useRef } from 'react';
+import { useStore } from '../store';
+import type { Project, ViewId } from '../types';
+
+const VIEWS: { id: ViewId; label: string; icon: typeof Workflow }[] = [
+  { id: 'topology', label: 'Topology', icon: Workflow },
+  { id: 'racks', label: 'Racks', icon: Server },
+  { id: 'ports', label: 'Ports', icon: EthernetPort },
+];
+
+function isProject(x: unknown): x is Project {
+  const p = x as Project;
+  return !!p && Array.isArray(p.devices) && Array.isArray(p.links) && Array.isArray(p.racks) && Array.isArray(p.vlans);
+}
+
+export function TopBar() {
+  const view = useStore((s) => s.view);
+  const theme = useStore((s) => s.theme);
+  const name = useStore((s) => s.project.name);
+  const canUndo = useStore((s) => s.past.length > 0);
+  const canRedo = useStore((s) => s.future.length > 0);
+  const { setView, undo, redo, toggleTheme, loadProject, newProject, loadSample } = useStore.getState();
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const exportJson = () => {
+    const blob = new Blob([JSON.stringify(useStore.getState().project, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${name.replace(/\s+/g, '-').toLowerCase() || 'network'}.netcanvas.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  const importJson = async (file: File) => {
+    try {
+      const data = JSON.parse(await file.text());
+      if (!isProject(data)) throw new Error('Not a NetCanvas project file');
+      loadProject(data);
+    } catch (err) {
+      alert(`Could not open file: ${(err as Error).message}`);
+    }
+  };
+
+  return (
+    <header className="topbar">
+      <div className="brand">
+        <div className="brand-mark">
+          <Workflow size={18} color="#fff" />
+        </div>
+        <div>
+          <div className="brand-name">NetCanvas</div>
+          <div className="brand-project">{name}</div>
+        </div>
+      </div>
+
+      <nav className="tabs">
+        {VIEWS.map((v, i) => (
+          <button key={v.id} className={view === v.id ? 'on' : ''} onClick={() => setView(v.id)} title={`${v.label} (${i + 1})`}>
+            <v.icon size={15} />
+            {v.label}
+          </button>
+        ))}
+      </nav>
+
+      <div className="topbar-actions">
+        <button className="icon-btn" onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)">
+          <Undo2 size={16} />
+        </button>
+        <button className="icon-btn" onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)">
+          <Redo2 size={16} />
+        </button>
+        <span className="toolbar-sep" />
+        <button className="icon-btn" onClick={() => confirm('Start a new, empty project? (You can undo this.)') && newProject()} title="New project">
+          <FilePlus2 size={16} />
+        </button>
+        <button className="icon-btn" onClick={() => confirm('Load the sample network? (You can undo this.)') && loadSample()} title="Load sample network">
+          <Sparkles size={16} />
+        </button>
+        <button className="icon-btn" onClick={() => fileRef.current?.click()} title="Open project file">
+          <Upload size={16} />
+        </button>
+        <button className="icon-btn" onClick={exportJson} title="Save project file">
+          <Download size={16} />
+        </button>
+        <span className="toolbar-sep" />
+        <button className="icon-btn" onClick={toggleTheme} title="Toggle theme">
+          {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".json,application/json"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) importJson(f);
+            e.target.value = '';
+          }}
+        />
+      </div>
+    </header>
+  );
+}
