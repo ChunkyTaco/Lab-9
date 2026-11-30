@@ -44,6 +44,8 @@ interface State {
   removeLinks: (ids: string[]) => void;
 
   updatePorts: (deviceId: string, portIds: string[], patch: Partial<Port>) => void;
+  /** Apply per-port patches across devices as a single undo step. */
+  applyPortPatches: (patches: { deviceId: string; portId: string; patch: Partial<Port> }[]) => void;
   addPorts: (deviceId: string, ports: Port[]) => void;
   removePort: (deviceId: string, portId: string) => void;
 
@@ -286,6 +288,18 @@ export const useStore = create<State>()(
         updatePorts: (deviceId, portIds, patch) => {
           const ids = new Set(portIds);
           mutate(mapDevice(deviceId, (d) => ({ ...d, ports: d.ports.map((p) => (ids.has(p.id) ? { ...p, ...patch } : p)) })));
+        },
+        applyPortPatches: (patches) => {
+          if (!patches.length) return;
+          const byPort = new Map(patches.map((x) => [`${x.deviceId}/${x.portId}`, x.patch]));
+          mutate((p) => ({
+            ...p,
+            devices: p.devices.map((d) =>
+              patches.some((x) => x.deviceId === d.id)
+                ? { ...d, ports: d.ports.map((pt) => (byPort.has(`${d.id}/${pt.id}`) ? { ...pt, ...byPort.get(`${d.id}/${pt.id}`) } : pt)) }
+                : d,
+            ),
+          }));
         },
         addPorts: (deviceId, ports) => mutate(mapDevice(deviceId, (d) => ({ ...d, ports: [...d.ports, ...ports] }))),
         removePort: (deviceId, portId) =>

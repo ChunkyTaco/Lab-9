@@ -5,12 +5,12 @@ import { useStore } from '../../store';
 import type { Area, Vlan } from '../../types';
 
 export type AreaNodeType = Node<
-  { area: Area; vlan?: Vlan; color: string; memberCount: number; mismatches: number; dropHover: boolean },
+  { area: Area; vlan?: Vlan; color: string; memberCount: number; mismatches: number; portDrift: number; dropHover: boolean },
   'area'
 >;
 
 function AreaNodeImpl({ data, selected }: NodeProps<AreaNodeType>) {
-  const { area, vlan, color, memberCount, mismatches, dropHover } = data;
+  const { area, vlan, color, memberCount, mismatches, portDrift, dropHover } = data;
   const Icon = AREA_KINDS[area.kind].icon;
   const { updateArea, checkpoint } = useStore.getState();
   return (
@@ -46,6 +46,11 @@ function AreaNodeImpl({ data, selected }: NodeProps<AreaNodeType>) {
         {mismatches > 0 && (
           <span className="area-warn" title={`${mismatches} device(s) have an IP outside ${vlan?.subnet}`}>
             ! {mismatches}
+          </span>
+        )}
+        {portDrift > 0 && (
+          <span className="area-drift" title={`${portDrift} switch port(s) not on VLAN ${vlan?.id}. Select the area to sync them.`}>
+            ⇄ {portDrift}
           </span>
         )}
       </div>

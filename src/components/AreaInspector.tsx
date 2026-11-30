@@ -1,5 +1,5 @@
-import { Scan, Trash2, TriangleAlert } from 'lucide-react';
-import { AREA_KINDS, areaColor, areaMembers, areaVlan, boundsFor, ipInSubnet, parseCidr, subnetSize } from '../areas';
+import { ArrowRight, Cable, CircleCheck, Scan, Trash2, TriangleAlert } from 'lucide-react';
+import { AREA_KINDS, areaColor, areaMembers, areaVlan, boundsFor, ipInSubnet, parseCidr, planVlanSync, subnetSize } from '../areas';
 import { useStore } from '../store';
 import type { Area, AreaKind, Project } from '../types';
 import { DeviceIcon } from './DeviceIcon';
@@ -98,6 +98,8 @@ export function AreaInspector({ area: a, project }: { area: Area; project: Proje
         </Field>
       )}
 
+      {vlan && <PortSync area={a} project={project} />}
+
       {outside.length > 0 && (
         <div className="warn-box">
           <TriangleAlert size={14} />
@@ -158,6 +160,69 @@ function ColorRow({ value, onChange }: { value: string; onChange: (c: string) =>
       <label className="swatch custom" style={{ background: value }} title="Custom color">
         <input type="color" value={value} onChange={(e) => onChange(e.target.value)} />
       </label>
+    </div>
+  );
+}
+
+/** Preview and apply the switch-port changes that put every member on the area's VLAN. */
+function PortSync({ area, project }: { area: Area; project: Project }) {
+  const { applyPortPatches, openPorts } = useStore.getState();
+  const plan = planVlanSync(project, area);
+  if (!plan) return null;
+  const { vlan, changes, inSync, skipped } = plan;
+  const total = changes.length + inSync.length;
+  return (
+    <div className="sync-card" style={{ ['--ac' as string]: vlan.color }}>
+      <div className="sync-head">
+        <Cable size={14} />
+        <b>Switch ports</b>
+        <span className="muted small">
+          {inSync.length}/{total} on VLAN {vlan.id}
+        </span>
+      </div>
+      {total === 0 && <div className="muted small">No device in this area is cabled to a switch yet.</div>}
+      {total > 0 && changes.length === 0 && (
+        <div className="sync-ok">
+          <CircleCheck size={14} /> All {total} switch port{total > 1 ? 's' : ''} carry VLAN {vlan.id}
+        </div>
+      )}
+      {changes.length > 0 && (
+        <>
+          <div className="sync-list">
+            {changes.map((c) => (
+              <button key={c.portId} className="sync-row" onClick={() => openPorts(c.switchId)} title="Open this switch in the Ports view">
+                <span className="mono strong">
+                  {c.switchName} {c.portName}
+                </span>
+                <span className="muted small">→ {c.memberName}</span>
+                <span className="sync-diff">
+                  <span className="mono">{c.from}</span>
+                  <ArrowRight size={11} />
+                  <span className="mono strong">{c.to}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <button
+            className="btn primary wide"
+            onClick={() => applyPortPatches(changes.map((c) => ({ deviceId: c.switchId, portId: c.portId, patch: c.patch })))}
+          >
+            <Cable size={14} /> Sync {changes.length} port{changes.length > 1 ? 's' : ''} to VLAN {vlan.id}
+          </button>
+        </>
+      )}
+      {skipped.length > 0 && (
+        <details className="sync-skipped">
+          <summary>
+            {skipped.length} device{skipped.length > 1 ? 's' : ''} not synced
+          </summary>
+          {skipped.map((x, i) => (
+            <div key={i} className="small">
+              <b>{x.name}</b> <span className="muted">· {x.reason}</span>
+            </div>
+          ))}
+        </details>
+      )}
     </div>
   );
 }

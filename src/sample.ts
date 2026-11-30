@@ -79,6 +79,8 @@ export function sampleProject(): Project {
   cfg(core, range('Gi1/0/', 13, 16), { vlan: 99, description: 'OOB management' });
   cfg(core, range('Gi1/0/', 41, 48), { status: 'disabled', description: 'Reserved' });
   port(core, 'Gi1/0/1').description = 'lb-01';
+  // Left on the default VLAN to show the area's port-sync check
+  Object.assign(port(core, 'Gi1/0/4'), { vlan: 1, description: 'nas-01 (not migrated yet)' });
 
   for (const sw of [acc1, acc2]) {
     cfg(sw, range('Gi1/0/', 1, 24), { vlan: 20, description: 'Desks' });

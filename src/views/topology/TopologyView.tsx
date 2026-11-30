@@ -19,7 +19,7 @@ import '@xyflow/react/dist/style.css';
 import { toPng } from 'html-to-image';
 import { Activity, Boxes, ImageDown, Maximize, Tag, Wand2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { DEVICE_H, DEVICE_W, areaColor, areaVlan, boundsFor, deviceInArea, ipInSubnet, nestedAreas } from '../../areas';
+import { DEVICE_H, DEVICE_W, areaColor, areaVlan, boundsFor, deviceInArea, ipInSubnet, nestedAreas, planVlanSync } from '../../areas';
 import { AreaMenu } from './AreaMenu';
 import { AreaNode, type AreaNodeType } from './AreaNode';
 import { KINDS } from '../../catalog';
@@ -172,6 +172,7 @@ function Flow() {
             color: areaColor(project, a),
             memberCount: members.length,
             mismatches: vlan?.subnet ? members.filter((d) => d.ip && ipInSubnet(d.ip, vlan.subnet) === false).length : 0,
+            portDrift: vlan ? planVlanSync(project, a)?.changes.length ?? 0 : 0,
             dropHover: hoverArea === a.id,
           },
           selected: isSel('area', a.id, old),

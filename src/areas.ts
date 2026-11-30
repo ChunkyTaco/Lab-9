@@ -1,4 +1,5 @@
-import type { Area, AreaKind, Device, Project, Vlan } from './types';
+import { parseVlanList } from './catalog';
+import type { Area, AreaKind, Device, Port, Project, Vlan } from './types';
 import { Building2, Layers, ShieldHalf, type LucideIcon } from 'lucide-react';
 
 /** Approximate size of a device card on the canvas (matches .device-node). */
@@ -104,4 +105,97 @@ export function subnetSize(cidr: string | undefined): number | null {
 /** VLAN whose subnet contains the IP. */
 export function vlanForIp(vlans: Vlan[], ip: string): Vlan | undefined {
   return vlans.find((v) => ipInSubnet(ip, v.subnet) === true);
+}
+
+// ---- Port VLAN sync ----------------------------------------------------------
+
+export interface PortChange {
+  switchId: string;
+  switchName: string;
+  portId: string;
+  portName: string;
+  memberName: string;
+  /** Human-readable before → after */
+  from: string;
+  to: string;
+  patch: Partial<Port>;
+}
+
+export interface VlanSyncPlan {
+  vlan: Vlan;
+  changes: PortChange[];
+  /** Switch ports already carrying the VLAN */
+  inSync: { switchName: string; portName: string; memberName: string }[];
+  /** Member devices that could not be synced, with the reason */
+  skipped: { name: string; reason: string }[];
+}
+
+/** Devices whose ports are configured as the network side of a link. */
+const SWITCHING: Device['kind'][] = ['switch'];
+
+/**
+ * Work out which switch ports need to change so every device in a VLAN area
+ * is attached to that VLAN: access ports get the VLAN, trunks get it added
+ * to their allowed list. Switches inside the area are left alone (their
+ * uplinks usually carry many VLANs).
+ */
+export function planVlanSync(project: Project, area: Area): VlanSyncPlan | null {
+  const vlan = areaVlan(project, area);
+  if (!vlan) return null;
+  const devs = new Map(project.devices.map((d) => [d.id, d]));
+  const plan: VlanSyncPlan = { vlan, changes: [], inSync: [], skipped: [] };
+
+  for (const member of areaMembers(project, area)) {
+    if (SWITCHING.includes(member.kind)) continue;
+    let attached = 0;
+    const others: string[] = [];
+    let wireless = false;
+    for (const l of project.links) {
+      const mine = l.source === member.id ? 'source' : l.target === member.id ? 'target' : null;
+      if (!mine) continue;
+      if (l.type === 'wireless') wireless = true;
+      if (l.type === 'wireless' || l.type === 'vpn') continue;
+      const sw = devs.get(mine === 'source' ? l.target : l.source);
+      const portId = mine === 'source' ? l.targetPort : l.sourcePort;
+      if (!sw) continue;
+      if (!SWITCHING.includes(sw.kind)) {
+        others.push(sw.name);
+        continue;
+      }
+      attached++;
+      const port = sw.ports.find((p) => p.id === portId);
+      if (!port) {
+        plan.skipped.push({ name: member.name, reason: `link to ${sw.name} has no port assigned` });
+        continue;
+      }
+      const ref = { switchId: sw.id, switchName: sw.name, portId: port.id, portName: port.name, memberName: member.name };
+      if (port.mode === 'routed') {
+        plan.skipped.push({ name: member.name, reason: `${sw.name} ${port.name} is a routed port` });
+      } else if (port.mode === 'trunk') {
+        const allowed = parseVlanList(port.allowed);
+        if (allowed === null || allowed.has(vlan.id) || port.vlan === vlan.id) plan.inSync.push(ref);
+        else
+          plan.changes.push({
+            ...ref,
+            from: `trunk ${port.allowed || '—'}`,
+            to: `trunk ${port.allowed ? `${port.allowed},${vlan.id}` : vlan.id}`,
+            patch: { allowed: port.allowed ? `${port.allowed},${vlan.id}` : String(vlan.id) },
+          });
+      } else if (port.vlan === vlan.id) {
+        plan.inSync.push(ref);
+      } else {
+        plan.changes.push({ ...ref, from: `VLAN ${port.vlan}`, to: `VLAN ${vlan.id}`, patch: { vlan: vlan.id } });
+      }
+    }
+    if (!attached)
+      plan.skipped.push({
+        name: member.name,
+        reason: others.length
+          ? `connects through ${others.join(', ')}, not a switch`
+          : wireless
+            ? 'wireless client (VLAN comes from the SSID)'
+            : 'not cabled to a switch',
+      });
+  }
+  return plan;
 }
