@@ -822,6 +822,7 @@ select.input {
   backdrop-filter: blur(10px);
 }
 .chip {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1660,4 +1661,316 @@ select.input {
   .brand-project {
     display: none;
   }
+}
+
+/* ---------- Areas (VLANs, zones, sites) ---------- */
+/* The area body lets clicks through to the canvas; only the header and resize handles are interactive. */
+.react-flow__node-area {
+  pointer-events: none !important;
+}
+.react-flow__node-area .area-header,
+.react-flow__node-area .react-flow__resize-control {
+  pointer-events: all;
+}
+.area-node {
+  width: 100%;
+  height: 100%;
+  border-radius: 20px;
+  border: 1.5px dashed color-mix(in srgb, var(--ac) 60%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ac) 11%, transparent), color-mix(in srgb, var(--ac) 5%, transparent));
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+.area-node.kind-site {
+  border-style: solid;
+  border-width: 1px;
+  border-color: color-mix(in srgb, var(--ac) 35%, transparent);
+  background: color-mix(in srgb, var(--ac) 4%, transparent);
+  border-radius: 26px;
+}
+.area-node.kind-zone {
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ac) 7%, transparent) 0 14px, color-mix(in srgb, var(--ac) 3%, transparent) 14px 28px);
+}
+.area-node.selected {
+  border-style: solid;
+  border-color: var(--ac);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ac) 22%, transparent);
+}
+.area-node.drop-hover {
+  border-style: solid;
+  border-color: var(--ac);
+  background: color-mix(in srgb, var(--ac) 18%, transparent);
+}
+.area-header {
+  position: absolute;
+  top: 9px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px 4px 4px;
+  border-radius: 10px;
+  background: var(--panel-solid);
+  border: 1px solid color-mix(in srgb, var(--ac) 40%, transparent);
+  box-shadow: 0 4px 14px -8px rgba(0, 0, 0, 0.6);
+  cursor: grab;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.area-header:active {
+  cursor: grabbing;
+}
+.area-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: var(--ac);
+  color: #fff;
+  font-weight: 700;
+  font-size: 11px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+.area-name {
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.area-subnet {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  color: var(--text-2);
+}
+.area-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: grid;
+  place-items: center;
+  border-radius: 99px;
+  background: var(--raised);
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.area-warn {
+  padding: 0 6px;
+  border-radius: 99px;
+  background: rgba(245, 158, 11, 0.18);
+  color: #f59e0b;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.react-flow .area-resize-handle {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  border: 2px solid var(--panel-solid);
+}
+.react-flow .area-resize-line {
+  border-color: transparent;
+}
+
+/* Area dropdown */
+.menu-anchor {
+  position: relative;
+}
+.menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 290px;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--panel-solid);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.6);
+  z-index: 20;
+}
+.menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-size: 12.5px;
+}
+.menu-item:hover {
+  background: var(--panel-2);
+}
+.menu-item svg {
+  color: var(--text-2);
+  flex: none;
+}
+.menu-item kbd {
+  margin-left: auto;
+  font: 10px 'JetBrains Mono', monospace;
+  color: var(--muted);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.menu-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  flex: none;
+}
+.menu-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 6px 4px;
+}
+.menu-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  padding: 4px 10px;
+}
+.menu-hint {
+  display: flex;
+  gap: 6px;
+  padding: 8px 10px 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.menu-hint svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* Area inspector */
+.area-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  color: var(--ac);
+  border: 1.5px dashed var(--ac);
+  background: color-mix(in srgb, var(--ac) 14%, transparent);
+  flex: none;
+}
+.vlan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  box-shadow: inset 3px 0 0 var(--ac);
+}
+.vlan-card .input {
+  background: var(--panel-solid);
+}
+.color-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 0;
+  padding: 0;
+  position: relative;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15);
+}
+.swatch.on {
+  box-shadow: 0 0 0 2px var(--panel-solid), 0 0 0 4px var(--text-2);
+}
+.swatch.custom {
+  cursor: pointer;
+  background-image: conic-gradient(red, yellow, lime, cyan, blue, magenta, red) !important;
+}
+.swatch.custom input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.warn-box {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #f59e0b;
+}
+.warn-box svg {
+  flex: none;
+  margin-top: 2px;
+}
+.warn-box .small {
+  color: var(--text-2);
+}
+.warn-text {
+  color: #f59e0b !important;
+}
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.device-areas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.area-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  border: 1px solid color-mix(in srgb, var(--ac) 50%, transparent);
+  background: color-mix(in srgb, var(--ac) 14%, transparent);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.area-chip svg {
+  color: var(--ac);
+}
+.warn-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  font-size: 11.5px;
+  color: #f59e0b;
+}
+
+/* VLAN manager subnet line */
+.vlan-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.vlan-subnet-row {
+  display: grid;
+  grid-template-columns: 1fr 100px;
+  gap: 6px;
+  padding-left: 32px;
+}
+.vlan-subnet-row .input {
+  height: 28px;
+  font-size: 11.5px;
 }

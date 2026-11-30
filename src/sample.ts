@@ -1,18 +1,19 @@
 import { createDevice, uid } from './catalog';
-import type { Device, DeviceKind, Link, LinkType, Port, Project } from './types';
+import { boundsFor } from './areas';
+import type { Area, AreaKind, Device, DeviceKind, Link, LinkType, Port, Project, Vlan } from './types';
 
-export const DEFAULT_VLANS = [
+export const DEFAULT_VLANS: Vlan[] = [
   { id: 1, name: 'default', color: '#64748b' },
-  { id: 10, name: 'Servers', color: '#10b981' },
-  { id: 20, name: 'Users', color: '#3b82f6' },
-  { id: 30, name: 'Voice', color: '#84cc16' },
-  { id: 40, name: 'Cameras', color: '#ec4899' },
-  { id: 50, name: 'Wi-Fi', color: '#06b6d4' },
-  { id: 99, name: 'Management', color: '#f59e0b' },
+  { id: 10, name: 'Servers', color: '#10b981', subnet: '10.0.10.0/24', gateway: '10.0.10.1' },
+  { id: 20, name: 'Users', color: '#3b82f6', subnet: '10.0.20.0/24', gateway: '10.0.20.1' },
+  { id: 30, name: 'Voice', color: '#84cc16', subnet: '10.0.30.0/24', gateway: '10.0.30.1' },
+  { id: 40, name: 'Cameras', color: '#ec4899', subnet: '10.0.40.0/24', gateway: '10.0.40.1' },
+  { id: 50, name: 'Wi-Fi', color: '#06b6d4', subnet: '10.0.50.0/23', gateway: '10.0.50.1' },
+  { id: 99, name: 'Management', color: '#f59e0b', subnet: '10.0.99.0/24', gateway: '10.0.99.1' },
 ];
 
 export function emptyProject(): Project {
-  return { name: 'Untitled network', devices: [], links: [], racks: [], vlans: DEFAULT_VLANS.map((v) => ({ ...v })) };
+  return { name: 'Untitled network', devices: [], links: [], racks: [], vlans: DEFAULT_VLANS.map((v) => ({ ...v })), areas: [] };
 }
 
 export function sampleProject(): Project {
@@ -47,30 +48,30 @@ export function sampleProject(): Project {
     ip: '10.0.99.2',
     rack: { rackId: rackA.id, u: 37 },
   });
-  const lb = add('lb', 'lb-01', 260, 560, { ip: '10.0.10.5', rack: { rackId: rackB.id, u: 38 } });
-  const web1 = add('server', 'web-01', 60, 740, { ip: '10.0.10.11', rack: { rackId: rackB.id, u: 34 } });
-  const web2 = add('server', 'web-02', 300, 740, { ip: '10.0.10.12', rack: { rackId: rackB.id, u: 32 }, status: 'warning' });
-  const db = add('server', 'db-01', 560, 740, { ip: '10.0.10.21', model: 'Rack Server R760', rack: { rackId: rackB.id, u: 29 } });
-  const nas = add('storage', 'nas-01', 800, 740, { ip: '10.0.10.30', rack: { rackId: rackB.id, u: 25 } });
-  add('patch', 'patch-a01', -200, 100, { rack: { rackId: rackA.id, u: 38 } });
-  add('ups', 'ups-a01', -200, 240, { rack: { rackId: rackA.id, u: 1 }, notes: 'Runtime ~18 min at current load' });
-  add('ups', 'ups-a02', -200, 380, { rack: { rackId: rackB.id, u: 1 } });
+  const lb = add('lb', 'lb-01', 190, 560, { ip: '10.0.10.5', rack: { rackId: rackB.id, u: 38 } });
+  const web1 = add('server', 'web-01', -40, 740, { ip: '10.0.10.11', rack: { rackId: rackB.id, u: 34 } });
+  const web2 = add('server', 'web-02', 190, 740, { ip: '10.0.10.12', rack: { rackId: rackB.id, u: 32 }, status: 'warning' });
+  const db = add('server', 'db-01', 420, 740, { ip: '10.0.10.21', model: 'Rack Server R760', rack: { rackId: rackB.id, u: 29 } });
+  const nas = add('storage', 'nas-01', 650, 740, { ip: '10.0.10.30', rack: { rackId: rackB.id, u: 25 } });
+  add('patch', 'patch-a01', -300, 100, { rack: { rackId: rackA.id, u: 38 } });
+  add('ups', 'ups-a01', -300, 240, { rack: { rackId: rackA.id, u: 1 }, notes: 'Runtime ~18 min at current load' });
+  add('ups', 'ups-a02', -300, 380, { rack: { rackId: rackB.id, u: 1 } });
 
-  const acc1 = add('switch', 'access-sw-01', 1180, 560, { ip: '10.0.99.11', rack: { rackId: idf.id, u: 16 } });
-  const acc2 = add('switch', 'access-sw-02', 1000, 400, {
+  const acc1 = add('switch', 'access-sw-01', 1300, 560, { ip: '10.0.99.11', rack: { rackId: idf.id, u: 16 } });
+  const acc2 = add('switch', 'access-sw-02', 1020, 400, {
     ip: '10.0.99.12',
     rack: { rackId: idf.id, u: 14 },
     status: 'offline',
   });
-  add('patch', 'patch-idf2', 2100, 560, { rack: { rackId: idf.id, u: 17 } });
-  add('ups', 'ups-idf2', 2100, 700, { rack: { rackId: idf.id, u: 1 } });
-  const ap1 = add('ap', 'ap-floor2-east', 1060, 740, { ip: '10.0.50.21' });
-  const ap2 = add('ap', 'ap-floor2-west', 1290, 740, { ip: '10.0.50.22' });
-  const pc = add('pc', 'ws-design-04', 1520, 740, { ip: '10.0.20.104' });
-  const phone = add('phone', 'phone-2041', 1180, 900, { ip: '10.0.30.41' });
-  const cam = add('camera', 'cam-lobby', 1410, 900, { ip: '10.0.40.8' });
-  const laptop = add('pc', 'laptop-17', 940, 900, { ip: '10.0.50.117', model: 'Laptop' });
-  const branch = add('cloud', 'Branch Office', 940, 100, { model: 'Site-to-site VPN', ip: '198.51.100.10' });
+  add('patch', 'patch-idf2', 2050, 560, { rack: { rackId: idf.id, u: 17 } });
+  add('ups', 'ups-idf2', 2050, 700, { rack: { rackId: idf.id, u: 1 } });
+  const ap1 = add('ap', 'ap-floor2-east', 1000, 740, { ip: '10.0.50.21' });
+  const ap2 = add('ap', 'ap-floor2-west', 1230, 740, { ip: '10.0.50.22' });
+  const pc = add('pc', 'ws-design-04', 1500, 740, { ip: '10.0.20.104' });
+  const phone = add('phone', 'phone-2041', 1730, 740, { ip: '10.0.30.41' });
+  const cam = add('camera', 'cam-lobby', 1730, 900, { ip: '10.0.40.8' });
+  const laptop = add('pc', 'laptop-17', 1115, 900, { ip: '10.0.50.117', model: 'Laptop' });
+  const branch = add('cloud', 'Branch Office', 900, 100, { model: 'Site-to-site VPN', ip: '198.51.100.10' });
 
   // --- Port configuration ---------------------------------------------------
   cfg(core, range('Te1/1/', 1, 4), { mode: 'trunk', allowed: 'all', vlan: 1 });
@@ -109,11 +110,31 @@ export function sampleProject(): Project {
   links.push({ id: uid('l'), source: ap1.id, target: laptop.id, type: 'wireless', speed: 'Wi-Fi 7', label: 'SSID corp' });
   link(fw, 'eth1/2', branch, 'wan1', 'vpn', 'IPsec');
 
+  // --- Areas -----------------------------------------------------------------
+  const areas: Area[] = [];
+  const area = (name: string, kind: AreaKind, members: Device[], extra: Partial<Area> = {}, grow = 0) => {
+    const b = boundsFor(members)!;
+    areas.push({
+      id: uid('a'),
+      name,
+      kind,
+      color: '#94a3b8',
+      position: { x: b.position.x - grow, y: b.position.y - grow },
+      size: { width: b.size.width + grow * 2, height: b.size.height + grow * 2 },
+      ...extra,
+    });
+  };
+  area('Floor 2', 'site', [acc1, ap1, ap2, laptop, pc, phone, cam], { notes: 'IDF closet, east wing' }, 26);
+  area('Edge / Perimeter', 'zone', [inet, rtr, fw, branch], { color: '#f43f5e' });
+  area('Server farm', 'vlan', [lb, web1, web2, db, nas], { vlanId: 10 });
+  area('Corporate Wi-Fi', 'vlan', [ap1, ap2, laptop], { vlanId: 50 });
+
   return {
     name: 'HQ Network',
     devices,
     links,
     racks: [rackA, rackB, idf],
     vlans: DEFAULT_VLANS.map((v) => ({ ...v })),
+    areas,
   };
 }

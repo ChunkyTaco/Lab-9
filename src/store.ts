@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { createDevice, uid } from './catalog';
 import { emptyProject, sampleProject } from './sample';
-import type { Device, DeviceKind, Link, Port, Project, Rack, Selection, ViewId, Vlan } from './types';
+import type { Area, Device, DeviceKind, Link, Port, Project, Rack, Selection, ViewId, Vlan } from './types';
 
 const HISTORY_LIMIT = 100;
 
@@ -55,6 +55,21 @@ interface State {
 
   upsertVlan: (v: Vlan, previousId?: number) => void;
   removeVlan: (id: number) => void;
+
+  addArea: (area: Omit<Area, 'id'>) => string;
+  addAreas: (areas: Omit<Area, 'id'>[]) => void;
+  updateArea: (id: string, patch: Partial<Area>) => void;
+  removeAreas: (ids: string[]) => void;
+  /** Move areas and devices together without recording history (call checkpoint() first). */
+  moveItems: (moves: {
+    devices?: Record<string, { x: number; y: number }>;
+    areas?: Record<string, Partial<Pick<Area, 'position' | 'size'>>>;
+  }) => void;
+}
+
+/** Fill in fields added after a project file was saved. */
+export function normalizeProject(p: Project): Project {
+  return { ...p, areas: Array.isArray(p.areas) ? p.areas : [], vlans: p.vlans ?? [] };
 }
 
 /** Returns true if a device of height h fits at position u in rack, ignoring `ignoreId`. */
@@ -138,7 +153,7 @@ export const useStore = create<State>()(
         setProjectName: (name) => mutate((p) => ({ ...p, name })),
         loadProject: (project) => {
           get().checkpoint();
-          set({ project, selection: null, portsDeviceId: null });
+          set({ project: normalizeProject(project), selection: null, portsDeviceId: null });
         },
         newProject: () => get().loadProject(emptyProject()),
         loadSample: () => get().loadProject(sampleProject()),
@@ -316,23 +331,59 @@ export const useStore = create<State>()(
             const vlans = exists ? p.vlans.map((x) => (x.id === key ? v : x)) : [...p.vlans, v];
             vlans.sort((a, b) => a.id - b.id);
             // Renumbering a VLAN updates every port that used the old id
-            const devices =
-              previousId !== undefined && previousId !== v.id
-                ? p.devices.map((d) => ({ ...d, ports: d.ports.map((pt) => (pt.vlan === previousId ? { ...pt, vlan: v.id } : pt)) }))
-                : p.devices;
-            return { ...p, vlans, devices };
+            const renumber = previousId !== undefined && previousId !== v.id;
+            const devices = renumber
+              ? p.devices.map((d) => ({ ...d, ports: d.ports.map((pt) => (pt.vlan === previousId ? { ...pt, vlan: v.id } : pt)) }))
+              : p.devices;
+            const areas = renumber ? p.areas.map((a) => (a.vlanId === previousId ? { ...a, vlanId: v.id } : a)) : p.areas;
+            return { ...p, vlans, devices, areas };
           }),
         removeVlan: (id) =>
           mutate((p) => ({
             ...p,
             vlans: p.vlans.filter((v) => v.id !== id),
             devices: p.devices.map((d) => ({ ...d, ports: d.ports.map((pt) => (pt.vlan === id ? { ...pt, vlan: 1 } : pt)) })),
+            // Areas for a deleted VLAN stay on the canvas as plain zones, keeping their color
+            areas: p.areas.map((a) =>
+              a.vlanId === id ? { ...a, vlanId: undefined, kind: 'zone' as const, color: p.vlans.find((v) => v.id === id)?.color ?? a.color } : a,
+            ),
           })),
+
+        addArea: (area) => {
+          const a: Area = { ...area, id: uid('a') };
+          mutate((p) => ({ ...p, areas: [...p.areas, a] }));
+          set({ selection: { type: 'area', id: a.id } });
+          return a.id;
+        },
+        addAreas: (list) => {
+          if (!list.length) return;
+          mutate((p) => ({ ...p, areas: [...p.areas, ...list.map((a) => ({ ...a, id: uid('a') }))] }));
+        },
+        updateArea: (id, patch) => mutate((p) => ({ ...p, areas: p.areas.map((a) => (a.id === id ? { ...a, ...patch } : a)) })),
+        removeAreas: (ids) => {
+          const del = new Set(ids);
+          mutate((p) => ({ ...p, areas: p.areas.filter((a) => !del.has(a.id)) }));
+          const sel = get().selection;
+          if (sel?.type === 'area' && del.has(sel.id)) set({ selection: null });
+        },
+        moveItems: ({ devices = {}, areas = {} }) =>
+          mutate(
+            (p) => ({
+              ...p,
+              devices: p.devices.map((d) => (devices[d.id] ? { ...d, position: devices[d.id] } : d)),
+              areas: p.areas.map((a) => (areas[a.id] ? { ...a, ...areas[a.id] } : a)),
+            }),
+            false,
+          ),
       };
     },
     {
       name: 'netcanvas-v1',
       partialize: (s) => ({ project: s.project, theme: s.theme, view: s.view, showInfra: s.showInfra }),
+      merge: (persisted, current) => {
+        const p = persisted as Partial<State> | undefined;
+        return { ...current, ...p, project: p?.project ? normalizeProject(p.project) : current.project };
+      },
     },
   ),
 );

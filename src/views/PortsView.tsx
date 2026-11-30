@@ -1,5 +1,6 @@
 import { Plus, Search, Trash2, Zap } from 'lucide-react';
 import { useMemo, useState, type MouseEvent } from 'react';
+import { parseCidr } from '../areas';
 import { KINDS, STATUS_COLORS, makePorts, parseVlanList } from '../catalog';
 import { DeviceIcon } from '../components/DeviceIcon';
 import { Field, Segmented, Select, TextInput } from '../components/fields';
@@ -319,27 +320,43 @@ function VlanManager({ project }: { project: Project }) {
       </div>
       <div className="vlan-list">
         {project.vlans.map((v) => (
-          <div key={v.id} className="vlan-row">
-            <label className="color-swatch" style={{ background: v.color }}>
-              <input type="color" value={v.color} onChange={(e) => upsertVlan({ ...v, color: e.target.value })} />
-            </label>
-            <TextInput
-              mono
-              value={String(v.id)}
-              onCommit={(s) => {
-                const id = parseInt(s, 10);
-                if (id >= 1 && id <= 4094 && !project.vlans.some((x) => x.id === id)) upsertVlan({ ...v, id }, v.id);
-              }}
-            />
-            <TextInput value={v.name} onCommit={(name) => upsertVlan({ ...v, name })} />
-            <span className="vlan-usage" title="Access ports">
-              {usage.get(v.id) ?? 0}
-            </span>
-            {v.id !== 1 && (
-              <button className="icon-btn" onClick={() => removeVlan(v.id)} title="Delete VLAN (ports move to VLAN 1)">
-                <Trash2 size={13} />
-              </button>
-            )}
+          <div key={v.id} className="vlan-item">
+            <div className="vlan-row">
+              <label className="color-swatch" style={{ background: v.color }}>
+                <input type="color" value={v.color} onChange={(e) => upsertVlan({ ...v, color: e.target.value })} />
+              </label>
+              <TextInput
+                mono
+                value={String(v.id)}
+                onCommit={(s) => {
+                  const id = parseInt(s, 10);
+                  if (id >= 1 && id <= 4094 && !project.vlans.some((x) => x.id === id)) upsertVlan({ ...v, id }, v.id);
+                }}
+              />
+              <TextInput value={v.name} onCommit={(name) => upsertVlan({ ...v, name })} />
+              <span className="vlan-usage" title="Access ports">
+                {usage.get(v.id) ?? 0}
+              </span>
+              {v.id !== 1 ? (
+                <button className="icon-btn" onClick={() => removeVlan(v.id)} title="Delete VLAN (ports move to VLAN 1)">
+                  <Trash2 size={13} />
+                </button>
+              ) : (
+                <span />
+              )}
+            </div>
+            <div className="vlan-subnet-row">
+              <TextInput
+                mono
+                value={v.subnet ?? ''}
+                placeholder="Subnet (CIDR)"
+                onCommit={(subnet) => {
+                  if (subnet && !parseCidr(subnet)) return alert('Enter a subnet like 10.0.20.0/24');
+                  upsertVlan({ ...v, subnet: subnet || undefined });
+                }}
+              />
+              <TextInput mono value={v.gateway ?? ''} placeholder="Gateway" onCommit={(gateway) => upsertVlan({ ...v, gateway: gateway || undefined })} />
+            </div>
           </div>
         ))}
       </div>

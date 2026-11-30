@@ -18,14 +18,18 @@ import {
 import '@xyflow/react/dist/style.css';
 import { toPng } from 'html-to-image';
 import { Activity, Boxes, ImageDown, Maximize, Tag, Wand2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { DEVICE_H, DEVICE_W, areaColor, areaVlan, boundsFor, deviceInArea, ipInSubnet, nestedAreas } from '../../areas';
+import { AreaMenu } from './AreaMenu';
+import { AreaNode, type AreaNodeType } from './AreaNode';
 import { KINDS } from '../../catalog';
 import { useStore } from '../../store';
 import type { Device, DeviceKind, Project } from '../../types';
 import { DeviceNode, type DeviceNodeType } from './DeviceNode';
 import { LinkEdge, type LinkEdgeType } from './LinkEdge';
 
-const nodeTypes = { device: DeviceNode };
+const nodeTypes = { device: DeviceNode, area: AreaNode };
+type FlowNode = DeviceNodeType | AreaNodeType;
 const edgeTypes = { link: LinkEdge };
 const INFRA: DeviceKind[] = ['patch', 'ups'];
 
@@ -117,7 +121,7 @@ function Flow() {
   const selection = useStore((s) => s.selection);
   const select = useStore((s) => s.select);
   const theme = useStore((s) => s.theme);
-  const { moveDevices, removeDevices, removeLinks, addLink, addDevice, checkpoint, openPorts } = useStore.getState();
+  const { moveItems, removeDevices, removeLinks, removeAreas, addLink, addDevice, checkpoint, openPorts } = useStore.getState();
   const rf = useReactFlow();
   const [showPorts, setShowPorts] = useState(false);
   const [animate, setAnimate] = useState(true);
@@ -136,24 +140,140 @@ function Flow() {
     return m;
   }, [project.links]);
 
+  // Area under the device currently being dragged, highlighted as a drop target
+  const [hoverArea, setHoverArea] = useState<string | null>(null);
+
   // Local node state keeps React Flow's measurements; the store stays the source of truth for data.
-  const [nodes, setNodes] = useState<DeviceNodeType[]>([]);
+  const [nodes, setNodes] = useState<FlowNode[]>([]);
   useEffect(() => {
     setNodes((prev) => {
       const prevMap = new Map(prev.map((n) => [n.id, n]));
-      return visible.map((d) => {
-        const old = prevMap.get(d.id);
+      const isSel = (type: string, id: string, old?: FlowNode) =>
+        selection?.type === type && selection.id === id ? true : selection?.type === type ? old?.selected ?? false : false;
+      // Larger areas sit lower so nested areas stay clickable
+      const areas = [...project.areas].sort((x, y) => y.size.width * y.size.height - x.size.width * x.size.height);
+      const areaNodes: AreaNodeType[] = areas.map((a, i) => {
+        const old = prevMap.get(a.id) as AreaNodeType | undefined;
+        const vlan = areaVlan(project, a);
+        const members = project.devices.filter((d) => deviceInArea(d, a));
+        const resizing = old?.resizing;
+        return {
+          ...(old ?? {}),
+          id: a.id,
+          type: 'area' as const,
+          position: old?.dragging || resizing ? old!.position : a.position,
+          width: resizing ? old!.width : a.size.width,
+          height: resizing ? old!.height : a.size.height,
+          zIndex: -1000 + i,
+          dragHandle: '.area-header',
+          data: {
+            area: a,
+            vlan,
+            color: areaColor(project, a),
+            memberCount: members.length,
+            mismatches: vlan?.subnet ? members.filter((d) => d.ip && ipInSubnet(d.ip, vlan.subnet) === false).length : 0,
+            dropHover: hoverArea === a.id,
+          },
+          selected: isSel('area', a.id, old),
+        };
+      });
+      const deviceNodes: DeviceNodeType[] = visible.map((d) => {
+        const old = prevMap.get(d.id) as DeviceNodeType | undefined;
         return {
           ...(old ?? {}),
           id: d.id,
           type: 'device' as const,
           position: old?.dragging ? old.position : d.position,
           data: { device: d, linkCount: linkCounts.get(d.id) ?? 0 },
-          selected: selection?.type === 'device' && selection.id === d.id ? true : old?.selected ?? false,
+          selected: isSel('device', d.id, old),
         };
       });
+      return [...areaNodes, ...deviceNodes];
     });
-  }, [visible, linkCounts, selection]);
+  }, [visible, linkCounts, selection, project, hoverArea]);
+
+  // Ctrl/Cmd+G groups the selected devices into a new zone
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'g') return;
+      if ((e.target as HTMLElement).closest('input, textarea, select')) return;
+      const ids = new Set(rf.getNodes().filter((n) => n.selected && n.type === 'device').map((n) => n.id));
+      const b = boundsFor(project.devices.filter((d) => ids.has(d.id)));
+      if (!b) return;
+      e.preventDefault();
+      useStore.getState().addArea({ name: `Zone ${project.areas.length + 1}`, kind: 'zone', color: '#6366f1', ...b });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [rf, project]);
+
+  // --- Dragging an area carries the devices (and nested areas) inside it ----
+  const dragGroup = useRef<{
+    origin: Record<string, { x: number; y: number }>;
+    devices: Record<string, { x: number; y: number }>;
+    areas: Record<string, { x: number; y: number }>;
+  } | null>(null);
+
+  const onNodeDragStart = (_: unknown, __: FlowNode, dragged: FlowNode[]) => {
+    checkpoint();
+    const draggedIds = new Set(dragged.map((n) => n.id));
+    const group = { origin: {} as Record<string, { x: number; y: number }>, devices: {} as Record<string, { x: number; y: number }>, areas: {} as Record<string, { x: number; y: number }> };
+    for (const n of dragged) {
+      if (n.type !== 'area') continue;
+      const area = project.areas.find((a) => a.id === n.id)!;
+      group.origin[n.id] = { ...n.position };
+      for (const d of visible) if (!draggedIds.has(d.id) && deviceInArea(d, area)) group.devices[d.id] = { ...d.position };
+      for (const a of nestedAreas(project.areas, area)) if (!draggedIds.has(a.id)) group.areas[a.id] = { ...a.position };
+    }
+    dragGroup.current = Object.keys(group.origin).length ? group : null;
+  };
+
+  const onNodeDrag = (_: unknown, node: FlowNode, dragged: FlowNode[]) => {
+    const g = dragGroup.current;
+    if (g) {
+      // Use the first dragged area as the reference for the offset
+      const ref = dragged.find((n) => g.origin[n.id]) ?? node;
+      const dx = ref.position.x - g.origin[ref.id].x;
+      const dy = ref.position.y - g.origin[ref.id].y;
+      setNodes((ns) =>
+        ns.map((n) => {
+          const start = g.devices[n.id] ?? g.areas[n.id];
+          return start ? { ...n, position: { x: start.x + dx, y: start.y + dy } } : n;
+        }),
+      );
+      return;
+    }
+    if (node.type === 'device') {
+      const cx = node.position.x + DEVICE_W / 2;
+      const cy = node.position.y + DEVICE_H / 2;
+      const inside = project.areas
+        .filter((a) => cx >= a.position.x && cx <= a.position.x + a.size.width && cy >= a.position.y && cy <= a.position.y + a.size.height)
+        .sort((x, y) => x.size.width * x.size.height - y.size.width * y.size.height)[0];
+      const id = inside?.id ?? null;
+      if (id !== hoverArea) setHoverArea(id);
+    }
+  };
+
+  const onNodeDragStop = (_: unknown, __: FlowNode, dragged: FlowNode[]) => {
+    const round = (p: { x: number; y: number }) => ({ x: Math.round(p.x), y: Math.round(p.y) });
+    const devices: Record<string, { x: number; y: number }> = {};
+    const areas: Record<string, { position: { x: number; y: number } }> = {};
+    for (const n of dragged) {
+      if (n.type === 'area') areas[n.id] = { position: round(n.position) };
+      else devices[n.id] = round(n.position);
+    }
+    const g = dragGroup.current;
+    if (g) {
+      const ref = dragged.find((n) => g.origin[n.id])!;
+      const dx = Math.round(ref.position.x - g.origin[ref.id].x);
+      const dy = Math.round(ref.position.y - g.origin[ref.id].y);
+      for (const [id, p] of Object.entries(g.devices)) devices[id] = { x: p.x + dx, y: p.y + dy };
+      for (const [id, p] of Object.entries(g.areas)) areas[id] = { position: { x: p.x + dx, y: p.y + dy } };
+    }
+    dragGroup.current = null;
+    setHoverArea(null);
+    moveItems({ devices, areas });
+  };
 
   const edges = useMemo<LinkEdgeType[]>(() => {
     const devs = new Map(project.devices.map((d) => [d.id, d]));
@@ -183,7 +303,7 @@ function Flow() {
       });
   }, [project.links, project.devices, visible, selection, showPorts, animate]);
 
-  const onNodesChange = useCallback((changes: NodeChange<DeviceNodeType>[]) => {
+  const onNodesChange = useCallback((changes: NodeChange<FlowNode>[]) => {
     setNodes((ns) => applyNodeChanges(changes.filter((c) => c.type !== 'remove'), ns));
   }, []);
 
@@ -207,7 +327,15 @@ function Flow() {
 
   const runLayout = () => {
     checkpoint();
-    moveDevices(autoLayout(project, visible));
+    const positions = autoLayout(project, visible);
+    // Each area is re-fitted around the devices it held before the layout
+    const areas: Record<string, { position: { x: number; y: number }; size: { width: number; height: number } }> = {};
+    for (const a of project.areas) {
+      const members = visible.filter((d) => deviceInArea(d, a)).map((d) => ({ ...d, position: positions[d.id] ?? d.position }));
+      const b = boundsFor(members);
+      if (b) areas[a.id] = b;
+    }
+    moveItems({ devices: positions, areas });
     requestAnimationFrame(() => rf.fitView({ padding: 0.15, duration: 500 }));
   };
 
@@ -243,11 +371,10 @@ function Flow() {
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         connectionMode={ConnectionMode.Loose}
-        onNodeDragStart={() => checkpoint()}
-        onNodeDragStop={(_, __, dragged) =>
-          moveDevices(Object.fromEntries(dragged.map((n) => [n.id, { x: Math.round(n.position.x), y: Math.round(n.position.y) }])))
-        }
-        onNodeClick={(_, n) => select({ type: 'device', id: n.id })}
+        onNodeDragStart={onNodeDragStart}
+        onNodeDrag={onNodeDrag}
+        onNodeDragStop={onNodeDragStop}
+        onNodeClick={(_, n) => select({ type: n.type === 'area' ? 'area' : 'device', id: n.id })}
         onNodeDoubleClick={(_, n) => {
           const d = project.devices.find((x) => x.id === n.id);
           if (d && d.ports.length > 4) openPorts(d.id);
@@ -256,7 +383,10 @@ function Flow() {
         onPaneClick={() => select(null)}
         onDelete={({ nodes: ns, edges: es }) => {
           if (es.length) removeLinks(es.map((e) => e.id));
-          if (ns.length) removeDevices(ns.map((n) => n.id));
+          const areaIds = ns.filter((n) => n.type === 'area').map((n) => n.id);
+          const deviceIds = ns.filter((n) => n.type !== 'area').map((n) => n.id);
+          if (areaIds.length) removeAreas(areaIds);
+          if (deviceIds.length) removeDevices(deviceIds);
         }}
         deleteKeyCode={['Delete', 'Backspace']}
         snapToGrid
@@ -275,7 +405,9 @@ function Flow() {
           zoomable
           className="minimap"
           style={{ width: 180, height: 120 }}
-          nodeColor={(n) => KINDS[(n as DeviceNodeType).data.device.kind].colors[0]}
+          nodeColor={(n) =>
+            n.type === 'area' ? `${(n as AreaNodeType).data.color}30` : KINDS[(n as DeviceNodeType).data.device.kind].colors[0]
+          }
           nodeBorderRadius={8}
           maskColor="var(--minimap-mask)"
         />
@@ -291,6 +423,7 @@ function Flow() {
             <Boxes size={14} /> Infra
           </button>
           <span className="toolbar-sep" />
+          <AreaMenu />
           <button className="chip" onClick={runLayout} title="Arrange devices automatically">
             <Wand2 size={14} /> Auto-layout
           </button>

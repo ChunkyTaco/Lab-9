@@ -80,6 +80,25 @@ export interface Vlan {
   id: number;
   name: string;
   color: string;
+  /** CIDR, e.g. 10.0.20.0/24 */
+  subnet?: string;
+  gateway?: string;
+}
+
+export type AreaKind = 'vlan' | 'zone' | 'site';
+
+/** A background region on the topology canvas that groups the devices inside it. */
+export interface Area {
+  id: string;
+  name: string;
+  kind: AreaKind;
+  /** When set, the area represents this VLAN and takes its color and subnet. */
+  vlanId?: number;
+  /** Used when the area is not linked to a VLAN */
+  color: string;
+  position: { x: number; y: number };
+  size: { width: number; height: number };
+  notes?: string;
 }
 
 export interface Project {
@@ -88,12 +107,14 @@ export interface Project {
   links: Link[];
   racks: Rack[];
   vlans: Vlan[];
+  areas: Area[];
 }
 
 export type Selection =
   | { type: 'device'; id: string }
   | { type: 'link'; id: string }
   | { type: 'rack'; id: string }
+  | { type: 'area'; id: string }
   | null;
 
 export type ViewId = 'topology' | 'racks' | 'ports';

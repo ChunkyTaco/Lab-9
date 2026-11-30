@@ -1,4 +1,6 @@
-import { ArrowLeftRight, Copy, EthernetPort, Server, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, Copy, EthernetPort, Server, Trash2, TriangleAlert } from 'lucide-react';
+import { AREA_KINDS, areaColor, areaVlan, areasForDevice, ipInSubnet, vlanForIp } from '../areas';
+import { AreaInspector } from './AreaInspector';
 import { KINDS, LINK_STYLES, STATUS_COLORS } from '../catalog';
 import { rackFits, useStore, usedPortIds } from '../store';
 import type { Device, DeviceStatus, Link, LinkType, Project, Rack } from '../types';
@@ -21,6 +23,9 @@ export function Inspector() {
   } else if (selection?.type === 'rack') {
     const r = project.racks.find((x) => x.id === selection.id);
     body = r ? <RackInspector rack={r} project={project} /> : null;
+  } else if (selection?.type === 'area') {
+    const a = project.areas.find((x) => x.id === selection.id);
+    body = a ? <AreaInspector area={a} project={project} /> : null;
   }
   return <aside className="inspector panel">{body ?? <ProjectOverview project={project} />}</aside>;
 }
@@ -44,6 +49,8 @@ function ProjectOverview({ project }: { project: Project }) {
         <Stat label="Links" value={project.links.length} />
         <Stat label="Racks" value={project.racks.length} />
         <Stat label="Ports in use" value={`${up}/${ports.length}`} />
+        <Stat label="VLANs" value={project.vlans.length} />
+        <Stat label="Areas" value={project.areas.length} />
       </div>
       <div className="health">
         {(['online', 'warning', 'offline'] as const).map((s) => (
@@ -127,6 +134,7 @@ function DeviceInspector({ device: d, project }: { device: Device; project: Proj
           <TextInput value={d.model} onCommit={(model) => updateDevice(d.id, { model })} />
         </Field>
       </div>
+      <DeviceAreas device={d} project={project} />
       <Field label="Status">
         <Segmented<DeviceStatus>
           value={d.status}
@@ -326,6 +334,41 @@ function RackInspector({ rack, project }: { rack: Rack; project: Project }) {
       <button className="btn danger wide" onClick={() => removeRack(rack.id)}>
         <Trash2 size={14} /> Delete rack
       </button>
+    </div>
+  );
+}
+
+/** Area chips and subnet checks for a device. */
+function DeviceAreas({ device: d, project }: { device: Device; project: Project }) {
+  const { select } = useStore.getState();
+  const areas = areasForDevice(project, d);
+  const subnetVlan = d.ip ? vlanForIp(project.vlans, d.ip) : undefined;
+  const conflicts = areas.filter((a) => {
+    const v = areaVlan(project, a);
+    return v?.subnet && d.ip && ipInSubnet(d.ip, v.subnet) === false;
+  });
+  if (!areas.length && !subnetVlan) return null;
+  return (
+    <div className="device-areas">
+      {areas.map((a) => {
+        const Icon = AREA_KINDS[a.kind].icon;
+        return (
+          <button key={a.id} className="area-chip" style={{ ['--ac' as string]: areaColor(project, a) }} onClick={() => select({ type: 'area', id: a.id })}>
+            <Icon size={11} />
+            {a.name}
+          </button>
+        );
+      })}
+      {subnetVlan && !areas.some((a) => a.vlanId === subnetVlan.id) && (
+        <span className="muted small">
+          IP is in VLAN {subnetVlan.id} ({subnetVlan.name}) subnet
+        </span>
+      )}
+      {conflicts.map((a) => (
+        <span key={a.id} className="warn-line">
+          <TriangleAlert size={12} /> {d.ip} is outside {areaVlan(project, a)!.subnet} ({a.name})
+        </span>
+      ))}
     </div>
   );
 }
