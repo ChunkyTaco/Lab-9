@@ -27,7 +27,7 @@ export function TopBar() {
     const blob = new Blob([JSON.stringify(useStore.getState().project, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `${name.replace(/\s+/g, '-').toLowerCase() || 'network'}.netcanvas.json`;
+    a.download = `${name.replace(/\s+/g, '-').toLowerCase() || 'network'}.networkdraft.json`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
@@ -35,7 +35,7 @@ export function TopBar() {
   const importJson = async (file: File) => {
     try {
       const data = JSON.parse(await file.text());
-      if (!isProject(data)) throw new Error('Not a NetCanvas project file');
+      if (!isProject(data)) throw new Error('Not a NetworkDraft project file');
       loadProject(data);
     } catch (err) {
       alert(`Could not open file: ${(err as Error).message}`);
@@ -49,7 +49,7 @@ export function TopBar() {
           <Workflow size={18} color="#fff" />
         </div>
         <div>
-          <div className="brand-name">NetCanvas</div>
+          <div className="brand-name">NetworkDraft</div>
           <div className="brand-project">{name}</div>
         </div>
       </div>

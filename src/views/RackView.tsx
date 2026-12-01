@@ -7,7 +7,7 @@ import { rackFits, useStore } from '../store';
 import type { Device, DeviceKind, Rack } from '../types';
 
 const U_PX = 22;
-const DEVICE_MIME = 'application/x-netcanvas-device';
+const DEVICE_MIME = 'application/x-networkdraft-device';
 
 /** Decorative faceplate details per device kind. */
 function Faceplate({ device }: { device: Device }) {

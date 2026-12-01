@@ -4,7 +4,7 @@ import { KINDS, KIND_ORDER } from '../catalog';
 import type { DeviceKind } from '../types';
 import { DeviceIcon } from './DeviceIcon';
 
-export const KIND_MIME = 'application/x-netcanvas-kind';
+export const KIND_MIME = 'application/x-networkdraft-kind';
 
 export function Palette({ filter, hint }: { filter?: (k: DeviceKind) => boolean; hint: string }) {
   const [q, setQ] = useState('');

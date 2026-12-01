@@ -2064,3 +2064,11 @@ select.input {
   font-size: 10.5px;
   font-weight: 700;
 }
+.btn-kbd {
+  margin-left: 6px;
+  font: 10px 'JetBrains Mono', monospace;
+  opacity: 0.7;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 0 4px;
+}

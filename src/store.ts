@@ -5,6 +5,15 @@ import { emptyProject, sampleProject } from './sample';
 import type { Area, Device, DeviceKind, Link, Port, Project, Rack, Selection, ViewId, Vlan } from './types';
 
 const HISTORY_LIMIT = 100;
+const STORAGE_KEY = 'networkdraft-v1';
+
+// One-time move of work saved under the app's previous name
+try {
+  const legacy = localStorage.getItem('netcanvas-v1');
+  if (legacy && !localStorage.getItem(STORAGE_KEY)) localStorage.setItem(STORAGE_KEY, legacy);
+} catch {
+  /* storage unavailable */
+}
 
 interface State {
   project: Project;
@@ -47,7 +56,7 @@ interface State {
   /** Apply per-port patches across devices as a single undo step. */
   applyPortPatches: (patches: { deviceId: string; portId: string; patch: Partial<Port> }[]) => void;
   addPorts: (deviceId: string, ports: Port[]) => void;
-  removePort: (deviceId: string, portId: string) => void;
+  removePorts: (deviceId: string, portIds: string[]) => void;
 
   addRack: () => string;
   updateRack: (id: string, patch: Partial<Rack>) => void;
@@ -302,16 +311,24 @@ export const useStore = create<State>()(
           }));
         },
         addPorts: (deviceId, ports) => mutate(mapDevice(deviceId, (d) => ({ ...d, ports: [...d.ports, ...ports] }))),
-        removePort: (deviceId, portId) =>
+        removePorts: (deviceId, portIds) => {
+          const del = new Set(portIds);
+          if (!del.size) return;
+          // Cables stay on the canvas; they just lose their port assignment on this side
           mutate((p) => ({
             ...p,
-            devices: p.devices.map((d) => (d.id === deviceId ? { ...d, ports: d.ports.filter((x) => x.id !== portId) } : d)),
-            links: p.links.map((l) => ({
-              ...l,
-              sourcePort: l.sourcePort === portId ? undefined : l.sourcePort,
-              targetPort: l.targetPort === portId ? undefined : l.targetPort,
-            })),
-          })),
+            devices: p.devices.map((d) => (d.id === deviceId ? { ...d, ports: d.ports.filter((x) => !del.has(x.id)) } : d)),
+            links: p.links.map((l) =>
+              (l.sourcePort && del.has(l.sourcePort)) || (l.targetPort && del.has(l.targetPort))
+                ? {
+                    ...l,
+                    sourcePort: l.sourcePort && del.has(l.sourcePort) ? undefined : l.sourcePort,
+                    targetPort: l.targetPort && del.has(l.targetPort) ? undefined : l.targetPort,
+                  }
+                : l,
+            ),
+          }));
+        },
 
         addRack: () => {
           const n = get().project.racks.length + 1;
@@ -392,7 +409,7 @@ export const useStore = create<State>()(
       };
     },
     {
-      name: 'netcanvas-v1',
+      name: STORAGE_KEY,
       partialize: (s) => ({ project: s.project, theme: s.theme, view: s.view, showInfra: s.showInfra }),
       merge: (persisted, current) => {
         const p = persisted as Partial<State> | undefined;

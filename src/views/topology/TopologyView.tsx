@@ -23,6 +23,7 @@ import { DEVICE_H, DEVICE_W, areaColor, areaVlan, boundsFor, deviceInArea, ipInS
 import { AreaMenu } from './AreaMenu';
 import { AreaNode, type AreaNodeType } from './AreaNode';
 import { KINDS } from '../../catalog';
+import { KIND_MIME } from '../../components/Palette';
 import { useStore } from '../../store';
 import type { Device, DeviceKind, Project } from '../../types';
 import { DeviceNode, type DeviceNodeType } from './DeviceNode';
@@ -313,13 +314,13 @@ function Flow() {
   const onConnect: OnConnect = useCallback((c) => addLink(c.source, c.target), [addLink]);
 
   const onDragOver = (e: DragEvent) => {
-    if (e.dataTransfer.types.includes('application/x-netcanvas-kind')) {
+    if (e.dataTransfer.types.includes(KIND_MIME)) {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'copy';
     }
   };
   const onDrop = (e: DragEvent) => {
-    const kind = e.dataTransfer.getData('application/x-netcanvas-kind') as DeviceKind;
+    const kind = e.dataTransfer.getData(KIND_MIME) as DeviceKind;
     if (!kind || !KINDS[kind]) return;
     e.preventDefault();
     const pos = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });

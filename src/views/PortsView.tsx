@@ -1,5 +1,5 @@
 import { Plus, Search, Trash2, Zap } from 'lucide-react';
-import { useMemo, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { parseCidr } from '../areas';
 import { KINDS, STATUS_COLORS, makePorts, parseVlanList } from '../catalog';
 import { DeviceIcon } from '../components/DeviceIcon';
@@ -204,8 +204,26 @@ function Legend({ project, colorBy }: { project: Project; colorBy: ColorBy }) {
   );
 }
 
+/** Delete ports, asking first when any of them has a cable attached. Returns true if removed. */
+function removePortsConfirmed(device: Device, ports: Port[], project: Project): boolean {
+  const ids = new Set(ports.map((p) => p.id));
+  const cabled = ports.filter((p) => project.links.some((l) => (l.source === device.id && l.sourcePort === p.id) || (l.target === device.id && l.targetPort === p.id)));
+  if (
+    cabled.length &&
+    !confirm(
+      `${cabled.length} of these ports ${cabled.length === 1 ? 'has a cable' : 'have cables'} attached (${cabled
+        .slice(0, 5)
+        .map((p) => p.name)
+        .join(', ')}${cabled.length > 5 ? '…' : ''}). The links stay but lose their port on ${device.name}. Remove anyway?`,
+    )
+  )
+    return false;
+  useStore.getState().removePorts(device.id, [...ids]);
+  return true;
+}
+
 function PortEditor({ device, ports, project, onClear }: { device: Device; ports: Port[]; project: Project; onClear: () => void }) {
-  const { updatePorts, removePort } = useStore.getState();
+  const { updatePorts } = useStore.getState();
   const ids = ports.map((p) => p.id);
   const first = ports[0];
   const same = <K extends keyof Port>(k: K) => (ports.every((p) => p[k] === first[k]) ? first[k] : undefined);
@@ -286,11 +304,10 @@ function PortEditor({ device, ports, project, onClear }: { device: Device; ports
       <Field label="Description">
         <TextInput value={same('description') ?? ''} placeholder="e.g. Desk 2.14" onCommit={(description) => set({ description })} />
       </Field>
-      {ports.length === 1 && (
-        <button className="btn danger wide" onClick={() => (removePort(device.id, first.id), onClear())}>
-          <Trash2 size={14} /> Remove port
-        </button>
-      )}
+      <button className="btn danger wide" onClick={() => removePortsConfirmed(device, ports, project) && onClear()}>
+        <Trash2 size={14} /> Remove {ports.length === 1 ? 'port' : `${ports.length} ports`}
+        <kbd className="btn-kbd">Del</kbd>
+      </button>
     </div>
   );
 }
@@ -409,6 +426,20 @@ export function PortsView() {
   const peers = useMemo(() => (device ? peersFor(project, device) : new Map<string, Peer>()), [project, device]);
   const selectedPorts = device ? device.ports.filter((p) => sel.has(p.id)) : [];
   const vlans = new Map(project.vlans.map((v) => [v.id, v]));
+
+  // Delete / Backspace removes the selected ports; Escape clears the selection
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest('input, textarea, select') || !device) return;
+      if (e.key === 'Escape') setSel(new Set());
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedPorts.length) {
+        e.preventDefault();
+        if (removePortsConfirmed(device, selectedPorts, project)) setSel(new Set());
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   const stats = device && {
     up: device.ports.filter((p) => p.status === 'up').length,
