@@ -34,15 +34,15 @@ export const uid = (prefix = 'id') =>
 
 export function makePorts(
   count: number,
-  opts: { prefix: string; kind?: PortKind; speed?: string; start?: number; poe?: boolean; vlan?: number },
+  opts: { prefix: string; kind?: PortKind; speed?: string; start?: number; poe?: boolean; vlan?: number; mode?: Port['mode'] },
 ): Port[] {
-  const { prefix, kind = 'rj45', speed = '1G', start = 1, poe, vlan = 1 } = opts;
+  const { prefix, kind = 'rj45', speed = '1G', start = 1, poe, vlan = 1, mode = 'access' } = opts;
   return Array.from({ length: count }, (_, i) => ({
     id: uid('p'),
     name: `${prefix}${start + i}`,
     kind,
     speed,
-    mode: 'access' as const,
+    mode,
     vlan,
     status: 'down' as const,
     poe,

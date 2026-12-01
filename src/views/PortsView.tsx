@@ -1,11 +1,12 @@
 import { Plus, Search, Trash2, Zap } from 'lucide-react';
 import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { parseCidr } from '../areas';
-import { KINDS, STATUS_COLORS, makePorts, parseVlanList } from '../catalog';
+import { AddPorts } from './AddPorts';
+import { KINDS, STATUS_COLORS, parseVlanList } from '../catalog';
 import { DeviceIcon } from '../components/DeviceIcon';
 import { Field, Segmented, Select, TextInput } from '../components/fields';
 import { useStore } from '../store';
-import type { Device, Port, PortMode, PortStatus, Project, Vlan } from '../types';
+import type { Device, Port, PortKind, PortMode, PortStatus, Project, Vlan } from '../types';
 
 type ColorBy = 'vlan' | 'status' | 'speed';
 
@@ -17,7 +18,11 @@ const SPEED_COLORS: Record<string, string> = {
   '10G': '#3b82f6',
   '25G': '#8b5cf6',
   '40G': '#d946ef',
+  '50G': '#a855f7',
   '100G': '#f43f5e',
+  '200G': '#f97316',
+  '400G': '#eab308',
+  Serial: '#64748b',
 };
 const PORT_STATUS_COLORS: Record<PortStatus, string> = { up: '#22c55e', down: '#475569', disabled: '#ef4444' };
 
@@ -70,6 +75,7 @@ function PortCell({
   vlanName?: string;
 }) {
   const sfp = port.kind === 'sfp' || port.kind === 'qsfp';
+  const qsfp = port.kind === 'qsfp';
   const tip = [
     `${port.name} · ${port.speed}${port.poe ? ' · PoE' : ''}`,
     port.mode === 'trunk' ? `Trunk · native ${port.vlan} · allowed ${port.allowed || 'all'}` : port.mode === 'routed' ? 'Routed' : `Access · VLAN ${port.vlan}${vlanName ? ` (${vlanName})` : ''}`,
@@ -81,7 +87,7 @@ function PortCell({
     .join('\n');
   return (
     <button
-      className={`port ${sfp ? 'sfp' : ''} ${port.kind === 'mgmt' ? 'mgmt' : ''} ${port.status} ${port.mode} ${selected ? 'selected' : ''} ${flip ? 'flip' : ''}`}
+      className={`port ${sfp ? 'sfp' : ''} ${qsfp ? 'qsfp' : ''} ${port.kind === 'mgmt' || port.kind === 'console' ? 'mgmt' : ''} ${port.kind === 'console' ? 'console' : ''} ${port.status} ${port.mode} ${selected ? 'selected' : ''} ${flip ? 'flip' : ''}`}
       style={{ ['--pc' as string]: color }}
       onClick={onClick}
       title={tip}
@@ -112,7 +118,8 @@ function Faceplate({
   const vlans = new Map(project.vlans.map((v) => [v.id, v]));
   const peers = useMemo(() => peersFor(project, device), [project, device]);
   const copper = device.ports.filter((p) => p.kind === 'rj45');
-  const optics = device.ports.filter((p) => p.kind === 'sfp' || p.kind === 'qsfp');
+  const sfps = device.ports.filter((p) => p.kind === 'sfp');
+  const qsfps = device.ports.filter((p) => p.kind === 'qsfp');
   const other = device.ports.filter((p) => p.kind === 'mgmt' || p.kind === 'console');
   const twoRow = copper.length > 8;
 
@@ -156,22 +163,26 @@ function Faceplate({
             )}
           </div>
         ))}
-        {optics.length > 0 && (
-          <div className="port-block optics">
-            {optics.length > 4 ? (
-              <>
-                <div className="port-row">{optics.filter((_, i) => i % 2 === 0).map((p) => cell(p))}</div>
-                <div className="port-row">{optics.filter((_, i) => i % 2 === 1).map((p) => cell(p, true))}</div>
-              </>
-            ) : (
-              <div className="port-row">{optics.map((p) => cell(p))}</div>
-            )}
-          </div>
+        {[sfps, qsfps].map(
+          (optics, oi) =>
+            optics.length > 0 && (
+              <div key={oi} className="port-block optics">
+                {optics.length > 4 ? (
+                  <>
+                    <div className="port-row">{optics.filter((_, i) => i % 2 === 0).map((p) => cell(p))}</div>
+                    <div className="port-row">{optics.filter((_, i) => i % 2 === 1).map((p) => cell(p, true))}</div>
+                  </>
+                ) : (
+                  <div className="port-row">{optics.map((p) => cell(p))}</div>
+                )}
+                <span className="block-caption">{oi ? 'QSFP' : 'SFP'}</span>
+              </div>
+            ),
         )}
         {other.length > 0 && (
           <div className="port-block mgmt-block">
             <div className="port-row">{other.map((p) => cell(p))}</div>
-            <span className="block-caption">MGMT</span>
+            <span className="block-caption">{other.some((p) => p.kind === 'console') ? 'MGMT · CON' : 'MGMT'}</span>
           </div>
         )}
       </div>
@@ -240,6 +251,19 @@ function PortEditor({ device, ports, project, onClear }: { device: Device; ports
         </button>
       </div>
       {ports.length > 1 && <div className="muted small">Changes apply to all selected ports. Shift-click to select a range.</div>}
+      <Field label="Port type">
+        <Segmented<PortKind>
+          value={same('kind') ?? ('' as PortKind)}
+          onChange={(kind) => set({ kind, ...(kind === 'mgmt' || kind === 'console' ? { mode: 'routed' as const } : {}) })}
+          options={[
+            { value: 'rj45', label: 'RJ45' },
+            { value: 'sfp', label: 'SFP' },
+            { value: 'qsfp', label: 'QSFP' },
+            { value: 'mgmt', label: 'Mgmt' },
+            { value: 'console', label: 'Con' },
+          ]}
+        />
+      </Field>
       <Field label="Mode">
         <Segmented<PortMode>
           value={mode ?? ('' as PortMode)}
@@ -385,7 +409,7 @@ function VlanManager({ project }: { project: Project }) {
 export function PortsView() {
   const project = useStore((s) => s.project);
   const portsDeviceId = useStore((s) => s.portsDeviceId);
-  const { select, addPorts } = useStore.getState();
+  const { select } = useStore.getState();
   const [q, setQ] = useState('');
   const [colorBy, setColorBy] = useState<ColorBy>('vlan');
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -514,16 +538,7 @@ export function PortsView() {
               <button className="btn" onClick={() => setSel(new Set(device.ports.map((p) => p.id)))}>
                 Select all
               </button>
-              <button
-                className="btn"
-                onClick={() => {
-                  const n = device.ports.filter((p) => p.kind === 'rj45').length;
-                  const prefix = device.ports.find((p) => p.kind === 'rj45')?.name.replace(/\d+$/, '') ?? 'port';
-                  addPorts(device.id, makePorts(8, { prefix, start: n + 1 }));
-                }}
-              >
-                <Plus size={14} /> 8 ports
-              </button>
+              <AddPorts device={device} />
             </div>
 
             <div className="faceplate-wrap">

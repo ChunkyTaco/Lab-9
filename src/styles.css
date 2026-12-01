@@ -2072,3 +2072,75 @@ select.input {
   border-radius: 4px;
   padding: 0 4px;
 }
+
+/* QSFP / console ports */
+.port.qsfp {
+  width: 34px;
+}
+.port.qsfp .port-socket {
+  width: 34px;
+  height: 18px;
+  border-width: 2.5px;
+}
+.port.console .port-socket {
+  border-style: dotted;
+  border-radius: 6px 6px 3px 3px;
+}
+.port-block.optics .block-caption {
+  margin-top: 2px;
+}
+
+/* Add ports panel */
+.btn.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.menu.add-ports {
+  left: auto;
+  right: 0;
+  transform: none;
+  width: 390px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.add-ports .segmented button {
+  padding: 0 4px;
+  font-size: 11.5px;
+}
+.count-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.count-row .input {
+  width: 64px;
+  flex: none;
+}
+.count-chip {
+  flex: 1;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text-2);
+  font-size: 11.5px;
+  padding: 0;
+}
+.count-chip.on,
+.count-chip:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.add-preview {
+  font: 11.5px 'JetBrains Mono', monospace;
+  color: var(--text-2);
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+.add-preview.bad {
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.1);
+}
