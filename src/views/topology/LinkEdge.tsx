@@ -13,7 +13,7 @@ import { LINK_STYLES } from '../../catalog';
 import type { Link } from '../../types';
 
 export type LinkEdgeType = Edge<
-  { link: Link; sourcePortName?: string; targetPortName?: string; down: boolean; showPorts: boolean; animate: boolean },
+  { link: Link; sourcePortName?: string; targetPortName?: string; down: boolean; showPorts: boolean; animate: boolean; via?: string[]; linkIds?: string[] },
   'link'
 >;
 
@@ -92,6 +92,12 @@ function LinkEdgeImpl({ id, source, target, data, selected }: EdgeProps<LinkEdge
         >
           <span className="edge-dot" />
           {link.label ? `${link.label} · ${link.speed}` : link.speed}
+          {data.via && (
+            <span className="edge-via" title={`Runs through ${data.via.join(' → ')}`}>
+              via {data.via[0]}
+              {data.via.length > 1 ? ` +${data.via.length - 1}` : ''}
+            </span>
+          )}
         </div>
         {(data.showPorts || selected) && (
           <>

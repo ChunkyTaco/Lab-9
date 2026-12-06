@@ -11,7 +11,9 @@ export type DeviceKind =
   | 'phone'
   | 'camera'
   | 'patch'
-  | 'ups';
+  | 'jack'
+  | 'ups'
+  | 'pdu';
 
 export type DeviceStatus = 'online' | 'warning' | 'offline';
 
@@ -32,6 +34,15 @@ export interface Port {
   status: PortStatus;
   poe?: boolean;
   description?: string;
+  /** Description was generated from the cable path (safe to regenerate) */
+  autoDescription?: boolean;
+}
+
+/** One power supply's connection to an outlet on a UPS or PDU. */
+export interface PowerFeed {
+  sourceId: string;
+  /** 1-based outlet number on the source */
+  outlet: number;
 }
 
 export interface RackPlacement {
@@ -59,6 +70,14 @@ export interface Device {
    * patch panels are hidden unless cabled, and everything else is shown.
    */
   hideOnTopology?: boolean;
+  /** Typical power draw in watts (whole device, across all PSUs) */
+  powerW?: number;
+  /** One entry per power supply */
+  feeds?: PowerFeed[];
+  /** Power sources (UPS / PDU): number of outlets */
+  outlets?: number;
+  /** Power sources (UPS / PDU): usable capacity in watts */
+  capacityW?: number;
 }
 
 export type LinkType = 'ethernet' | 'fiber' | 'wireless' | 'vpn';
@@ -79,6 +98,8 @@ export interface Rack {
   name: string;
   heightU: number;
   location: string;
+  /** Power budget for the whole rack, in watts */
+  powerBudgetW?: number;
 }
 
 export interface Vlan {

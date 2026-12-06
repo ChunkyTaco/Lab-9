@@ -22,10 +22,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } fro
 import { DEVICE_H, DEVICE_W, areaColor, areaVlan, boundsFor, deviceInArea, ipInSubnet, nestedAreas, planVlanSync } from '../../areas';
 import { AreaMenu } from './AreaMenu';
 import { AreaNode, type AreaNodeType } from './AreaNode';
-import { INFRA_KINDS, KINDS, shownOnTopology } from '../../catalog';
+import { INFRA_KINDS, KINDS, isPassThrough, shownOnTopology } from '../../catalog';
+import { hopLabel, tracePath } from '../../cabling';
 import { KIND_MIME } from '../../components/Palette';
 import { useStore } from '../../store';
-import type { Device, DeviceKind, Project } from '../../types';
+import type { Device, DeviceKind, Port, Project } from '../../types';
 import { DeviceNode, type DeviceNodeType } from './DeviceNode';
 import { LinkEdge, type LinkEdgeType } from './LinkEdge';
 
@@ -52,7 +53,7 @@ function autoLayout(project: Project, visible: Device[]): Record<string, { x: nu
   }
   const rank: Record<DeviceKind, number> = {
     cloud: 0, router: 1, firewall: 2, switch: 3, lb: 4, server: 5, storage: 5,
-    ap: 6, pc: 7, phone: 7, camera: 7, patch: 8, ups: 8,
+    ap: 6, pc: 7, phone: 7, camera: 7, patch: 8, jack: 8, ups: 8, pdu: 8,
   };
   const byId = new Map(visible.map((d) => [d.id, d]));
   const degree = (id: string) => adj.get(id)?.length ?? 0;
@@ -283,7 +284,9 @@ function Flow() {
   const edges = useMemo<LinkEdgeType[]>(() => {
     const devs = new Map(project.devices.map((d) => [d.id, d]));
     const visibleIds = new Set(visible.map((d) => d.id));
-    return project.links
+    const down = (a: Device, b: Device, sp?: Port, tp?: Port) =>
+      a.status === 'offline' || b.status === 'offline' || sp?.status === 'disabled' || tp?.status === 'disabled';
+    const direct: LinkEdgeType[] = project.links
       .filter((l) => visibleIds.has(l.source) && visibleIds.has(l.target))
       .map((l) => {
         const s = devs.get(l.source)!;
@@ -296,16 +299,49 @@ function Flow() {
           target: l.target,
           type: 'link' as const,
           selected: selection?.type === 'link' && selection.id === l.id,
-          data: {
-            link: l,
-            sourcePortName: sp?.name,
-            targetPortName: tp?.name,
-            down: s.status === 'offline' || t.status === 'offline' || sp?.status === 'disabled' || tp?.status === 'disabled',
-            showPorts,
-            animate,
-          },
+          data: { link: l, sourcePortName: sp?.name, targetPortName: tp?.name, down: down(s, t, sp, tp), showPorts, animate },
         };
       });
+    // Cables that run through hidden patch panels / wall jacks become one edge between the real ends
+    const via: LinkEdgeType[] = [];
+    const seen = new Set<string>();
+    for (const l of project.links) {
+      for (const [from, port, to] of [
+        [l.source, l.sourcePort, l.target],
+        [l.target, l.targetPort, l.source],
+      ] as const) {
+        const next = devs.get(to);
+        if (!port || !visibleIds.has(from) || visibleIds.has(to) || !next || !isPassThrough(next)) continue;
+        const path = tracePath(project, from, port);
+        const far = path[path.length - 1];
+        const mid = path.slice(1, -1);
+        if (path.length < 3 || !visibleIds.has(far.device.id) || far.device.id === from || mid.some((h) => visibleIds.has(h.device.id))) continue;
+        const linkIds = path.slice(1).map((h) => h.via!.id);
+        const key = [...linkIds].sort().join('|');
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const s = path[0];
+        const id = `via:${linkIds.join(':')}`;
+        via.push({
+          id,
+          source: s.device.id,
+          target: far.device.id,
+          type: 'link' as const,
+          selected: selection?.type === 'link' && linkIds.includes(selection.id),
+          data: {
+            link: { ...l, id, label: l.label },
+            sourcePortName: s.port?.name,
+            targetPortName: far.port?.name,
+            down: down(s.device, far.device, s.port, far.port),
+            showPorts,
+            animate,
+            via: mid.map(hopLabel),
+            linkIds,
+          },
+        });
+      }
+    }
+    return [...direct, ...via];
   }, [project.links, project.devices, visible, selection, showPorts, animate]);
 
   const onNodesChange = useCallback((changes: NodeChange<FlowNode>[]) => {
@@ -385,10 +421,10 @@ function Flow() {
           const d = project.devices.find((x) => x.id === n.id);
           if (d && d.ports.length > 4) openPorts(d.id);
         }}
-        onEdgeClick={(_, e) => select({ type: 'link', id: e.id })}
+        onEdgeClick={(_, e) => select({ type: 'link', id: (e as LinkEdgeType).data?.linkIds?.[0] ?? e.id })}
         onPaneClick={() => select(null)}
         onDelete={({ nodes: ns, edges: es }) => {
-          if (es.length) removeLinks(es.map((e) => e.id));
+          if (es.length) removeLinks(es.flatMap((e) => (e as LinkEdgeType).data?.linkIds ?? [e.id]));
           const areaIds = ns.filter((n) => n.type === 'area').map((n) => n.id);
           const deviceIds = ns.filter((n) => n.type !== 'area').map((n) => n.id);
           if (areaIds.length) removeAreas(areaIds);

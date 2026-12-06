@@ -1,8 +1,9 @@
-import { Plus, Search, Trash2, Zap } from 'lucide-react';
+import { Cable, ChevronDown, Plus, RotateCcw, Search, Trash2, Unplug, Zap } from 'lucide-react';
 import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { parseCidr } from '../areas';
 import { AddPorts } from './AddPorts';
-import { KINDS, STATUS_COLORS, parseVlanList } from '../catalog';
+import { hopLabel, isAutoDescription, isPortFull, linksOnPort, portCapacity, portUsage, tracePath } from '../cabling';
+import { KINDS, STATUS_COLORS, isPassThrough, parseVlanList } from '../catalog';
 import { DeviceIcon } from '../components/DeviceIcon';
 import { Field, Segmented, Select, TextInput } from '../components/fields';
 import { useStore } from '../store';
@@ -325,13 +326,113 @@ function PortEditor({ device, ports, project, onClear }: { device: Device; ports
           />
         </Field>
       </div>
-      <Field label="Description">
-        <TextInput value={same('description') ?? ''} placeholder="e.g. Desk 2.14" onCommit={(description) => set({ description })} />
+      <Field
+        label="Description"
+        hint={
+          ports.every(isAutoDescription) ? (
+            'Filled in from the cable path'
+          ) : ports.some((p) => p.autoDescription === false) ? (
+            <button className="link-btn" onClick={() => set({ description: '', autoDescription: undefined })}>
+              <RotateCcw size={11} /> Use cable path
+            </button>
+          ) : undefined
+        }
+      >
+        <TextInput
+          value={same('description') ?? ''}
+          placeholder="e.g. Desk 2.14"
+          onCommit={(description) => set({ description, autoDescription: description ? false : undefined })}
+        />
       </Field>
+      {ports.length === 1 && <CablePath device={device} port={first} project={project} />}
       <button className="btn danger wide" onClick={() => removePortsConfirmed(device, ports, project) && onClear()}>
         <Trash2 size={14} /> Remove {ports.length === 1 ? 'port' : `${ports.length} ports`}
         <kbd className="btn-kbd">Del</kbd>
       </button>
+    </div>
+  );
+}
+
+/** The end-to-end cable run through a port, with controls to patch or unplug it. */
+function CablePath({ device, port, project }: { device: Device; port: Port; project: Project }) {
+  const { addLink, removeLinks, select } = useStore.getState();
+  const path = tracePath(project, device.id, port.id);
+  const links = linksOnPort(project.links, device.id, port.id);
+  const free = links.length < portCapacity(device);
+  const [target, setTarget] = useState('');
+  const [targetPort, setTargetPort] = useState('');
+  const usage = useMemo(() => portUsage(project.links), [project.links]);
+  const targetDev = project.devices.find((d) => d.id === target);
+  const others = project.devices.filter((d) => d.id !== device.id && d.ports.length > 0);
+  // Offer patch points first: that's where cables usually go next
+  others.sort((a, b) => Number(isPassThrough(b)) - Number(isPassThrough(a)) || a.name.localeCompare(b.name));
+  const portOptions = targetDev ? targetDev.ports.filter((p) => !isPortFull(targetDev, p.id, usage)) : [];
+
+  const connect = () => {
+    if (!targetDev) return;
+    const tp = targetPort || portOptions[0]?.id;
+    if (!tp) return;
+    addLink(device.id, targetDev.id, port.id, tp);
+    select(null);
+    setTarget('');
+    setTargetPort('');
+  };
+
+  return (
+    <div className="cable-card">
+      <div className="sync-head">
+        <Cable size={14} />
+        <b>Cable path</b>
+        <span className="muted small">{path.length > 1 ? `${path.length - 1} cable${path.length > 2 ? 's' : ''}` : 'not connected'}</span>
+      </div>
+      {path.length > 1 && (
+        <ol className="cable-path">
+          {path.map((h, i) => (
+            <li key={i} className={`${h.device.id === device.id && h.port?.id === port.id ? 'here' : ''} ${isPassThrough(h.device) ? 'pass' : ''}`}>
+              {i > 0 && (
+                <span className="cable-seg">
+                  <ChevronDown size={11} />
+                  {h.via?.type}
+                  {h.via?.label ? ` · ${h.via.label}` : ''}
+                </span>
+              )}
+              <button className="cable-hop" onClick={() => (h.device.ports.length >= 2 ? useStore.setState({ portsDeviceId: h.device.id }) : select({ type: 'device', id: h.device.id }))}>
+                <DeviceIcon kind={h.device.kind} size={20} radius={6} />
+                <span className="strong">{h.device.name}</span>
+                <span className="mono muted">{h.port?.name ?? '—'}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+      {free && (
+        <div className="cable-connect">
+          <Select<string>
+            value={target}
+            onChange={(v) => {
+              setTarget(v);
+              setTargetPort('');
+            }}
+            options={[{ value: '', label: isPassThrough(device) ? 'Patch to…' : 'Connect to…' }, ...others.map((d) => ({ value: d.id, label: `${d.name} · ${KINDS[d.kind].label}` }))]}
+          />
+          {targetDev && (
+            <Select<string>
+              value={targetPort || portOptions[0]?.id || ''}
+              onChange={setTargetPort}
+              options={portOptions.length ? portOptions.map((p) => ({ value: p.id, label: p.name })) : [{ value: '', label: 'No free ports', disabled: true }]}
+            />
+          )}
+          <button className="btn primary" disabled={!targetDev || !portOptions.length} onClick={connect}>
+            <Cable size={13} /> Connect
+          </button>
+        </div>
+      )}
+      {links.length > 0 && (
+        <button className="btn wide" onClick={() => removeLinks(links.map((l) => l.id))}>
+          <Unplug size={13} /> Unplug {links.length > 1 ? 'both cables' : 'cable'} from {port.name}
+        </button>
+      )}
+      {path.length > 1 && <div className="muted small">Ends: {[path[0], path[path.length - 1]].map(hopLabel).join(' ↔ ')}</div>}
     </div>
   );
 }
@@ -416,7 +517,7 @@ export function PortsView() {
   const [anchor, setAnchor] = useState<string | null>(null);
 
   const candidates = project.devices
-    .filter((d) => d.ports.length >= 4)
+    .filter((d) => d.ports.length >= 4 || isPassThrough(d))
     .sort((a, b) => b.ports.length - a.ports.length || a.name.localeCompare(b.name));
   const device = project.devices.find((d) => d.id === portsDeviceId) ?? candidates[0];
   const filtered = candidates.filter((d) => d.name.toLowerCase().includes(q.toLowerCase()));
@@ -562,6 +663,10 @@ export function PortsView() {
                 <tbody>
                   {device.ports.map((p) => {
                     const peer = peers.get(p.id);
+                    const path = peer ? tracePath(project, device.id, p.id) : [];
+                    const ends = path.filter((h, i) => i > 0 && (i === path.length - 1 || isPassThrough(device)) && h.device.id !== device.id);
+                    const far = isPassThrough(device) ? [path[0], path[path.length - 1]].filter((h) => h && h.device.id !== device.id) : ends.slice(-1);
+                    const via = path.slice(1, -1).filter((h) => isPassThrough(h.device));
                     const v = vlans.get(p.vlan);
                     return (
                       <tr key={p.id} className={sel.has(p.id) ? 'on' : ''} onClick={(e) => onPortClick(p, e)}>
@@ -585,19 +690,29 @@ export function PortsView() {
                         </td>
                         <td className="mono">{p.speed}{p.poe && <Zap size={11} className="inline-poe" />}</td>
                         <td>
-                          {peer ? (
-                            <button
-                              className="peer-link"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (peer.device.ports.length >= 4) pick(peer.device.id);
-                                else select({ type: 'link', id: peer.linkId });
-                              }}
-                            >
-                              <DeviceIcon kind={peer.device.kind} size={18} radius={5} />
-                              {peer.device.name}
-                              <span className="mono muted">{peer.port?.name}</span>
-                            </button>
+                          {peer && far.length ? (
+                            <span className="peer-cell">
+                              {far.map((h, i) => (
+                                <button
+                                  key={i}
+                                  className="peer-link"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (h.device.ports.length >= 4 || isPassThrough(h.device)) pick(h.device.id);
+                                    else select({ type: 'device', id: h.device.id });
+                                  }}
+                                >
+                                  <DeviceIcon kind={h.device.kind} size={18} radius={5} />
+                                  {h.device.name}
+                                  <span className="mono muted">{h.port?.name}</span>
+                                </button>
+                              ))}
+                              {!isPassThrough(device) && via.length > 0 && (
+                                <span className="via-chip" title={via.map(hopLabel).join(' → ')}>
+                                  via {via.map(hopLabel).join(' → ')}
+                                </span>
+                              )}
+                            </span>
                           ) : (
                             <span className="muted">—</span>
                           )}

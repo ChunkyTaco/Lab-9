@@ -1,5 +1,6 @@
 import { createDevice, uid } from './catalog';
 import { boundsFor } from './areas';
+import { syncAutoDescriptions } from './cabling';
 import type { Area, AreaKind, Device, DeviceKind, Link, LinkType, Port, Project, Vlan } from './types';
 
 export const DEFAULT_VLANS: Vlan[] = [
@@ -11,6 +12,8 @@ export const DEFAULT_VLANS: Vlan[] = [
   { id: 50, name: 'Wi-Fi', color: '#06b6d4', subnet: '10.0.50.0/23', gateway: '10.0.50.1' },
   { id: 99, name: 'Management', color: '#f59e0b', subnet: '10.0.99.0/24', gateway: '10.0.99.1' },
 ];
+
+const GENERIC = new Set(['Desks', 'Phones', 'Cameras', 'APs', 'Server farm', 'OOB management']);
 
 export function emptyProject(): Project {
   return { name: 'Untitled network', devices: [], links: [], racks: [], vlans: DEFAULT_VLANS.map((v) => ({ ...v })), areas: [] };
@@ -63,7 +66,9 @@ export function sampleProject(): Project {
     rack: { rackId: idf.id, u: 14 },
     status: 'offline',
   });
-  add('patch', 'patch-idf2', 2050, 560, { rack: { rackId: idf.id, u: 17 } });
+  const pp = add('patch', 'patch-idf2', 2050, 560, { rack: { rackId: idf.id, u: 17 } });
+  const jackDesk = add('jack', 'jack-2.14', 2050, 820, { notes: 'Design studio, desk 4' });
+  const jackLobby = add('jack', 'jack-2.02', 2280, 820, { notes: 'Lobby ceiling' });
   add('ups', 'ups-idf2', 2050, 700, { rack: { rackId: idf.id, u: 1 } });
   const ap1 = add('ap', 'ap-floor2-east', 1000, 740, { ip: '10.0.50.21' });
   const ap2 = add('ap', 'ap-floor2-west', 1230, 740, { ip: '10.0.50.22' });
@@ -106,9 +111,16 @@ export function sampleProject(): Project {
   link(core, 'Te1/1/4', acc2, 'Te1/1/1', 'fiber', '10G');
   link(acc1, 'Gi1/0/39', ap1, 'eth1', 'ethernet', '2.5G');
   link(acc1, 'Gi1/0/40', ap2, 'eth1', 'ethernet', '2.5G');
-  link(acc1, 'Gi1/0/1', pc, 'eth1', 'ethernet', '1G');
-  link(acc1, 'Gi1/0/25', phone, 'eth1', 'ethernet', '1G');
-  link(acc1, 'Gi1/0/33', cam, 'eth1', 'ethernet', '1G');
+  // Desk and lobby runs go switch → patch panel → wall jack → device
+  link(acc1, 'Gi1/0/1', pp, '14', 'ethernet', '1G');
+  link(pp, '14', jackDesk, '1', 'ethernet', '1G');
+  link(jackDesk, '1', pc, 'eth1', 'ethernet', '1G');
+  link(acc1, 'Gi1/0/25', pp, '15', 'ethernet', '1G');
+  link(pp, '15', jackDesk, '2', 'ethernet', '1G');
+  link(jackDesk, '2', phone, 'eth1', 'ethernet', '1G');
+  link(acc1, 'Gi1/0/33', pp, '2', 'ethernet', '1G');
+  link(pp, '2', jackLobby, '1', 'ethernet', '1G');
+  link(jackLobby, '1', cam, 'eth1', 'ethernet', '1G');
   links.push({ id: uid('l'), source: ap1.id, target: laptop.id, type: 'wireless', speed: 'Wi-Fi 7', label: 'SSID corp' });
   link(fw, 'eth1/2', branch, 'wan1', 'vpn', 'IPsec');
 
@@ -131,12 +143,16 @@ export function sampleProject(): Project {
   area('Server farm', 'vlan', [lb, web1, web2, db, nas], { vlanId: 10 });
   area('Corporate Wi-Fi', 'vlan', [ap1, ap2, laptop], { vlanId: 50 });
 
-  return {
+  // Cabled ports describe themselves from their cable path; range labels were placeholders
+  const cabled = new Set(links.flatMap((l) => [l.sourcePort, l.targetPort]));
+  for (const d of devices) for (const p of d.ports) if (cabled.has(p.id) && p.description && GENERIC.has(p.description)) p.description = '';
+
+  return syncAutoDescriptions({
     name: 'HQ Network',
     devices,
     links,
     racks: [rackA, rackB, idf],
     vlans: DEFAULT_VLANS.map((v) => ({ ...v })),
     areas,
-  };
+  });
 }

@@ -1,8 +1,9 @@
-import { ArrowLeftRight, Copy, EthernetPort, Server, Trash2, TriangleAlert } from 'lucide-react';
+import { ArrowLeftRight, ArrowRight, Copy, EthernetPort, Server, Trash2, TriangleAlert } from 'lucide-react';
 import { AREA_KINDS, areaColor, areaVlan, areasForDevice, ipInSubnet, vlanForIp } from '../areas';
 import { AreaInspector } from './AreaInspector';
-import { KINDS, LINK_STYLES, STATUS_COLORS, shownOnTopology } from '../catalog';
-import { rackFits, useStore, usedPortIds } from '../store';
+import { KINDS, LINK_STYLES, STATUS_COLORS, isPassThrough, shownOnTopology } from '../catalog';
+import { hopLabel, isPortFull, portUsage, tracePath } from '../cabling';
+import { rackFits, useStore } from '../store';
 import type { Device, DeviceStatus, Link, LinkType, Project, Rack } from '../types';
 import { DeviceIcon } from './DeviceIcon';
 import { Field, Segmented, Select, TextInput } from './fields';
@@ -246,10 +247,13 @@ function LinkInspector({ link: l, project }: { link: Link; project: Project }) {
   const s = project.devices.find((d) => d.id === l.source);
   const t = project.devices.find((d) => d.id === l.target);
   if (!s || !t) return null;
-  const used = usedPortIds(project.links.filter((x) => x.id !== l.id));
+  const used = portUsage(project.links.filter((x) => x.id !== l.id));
   const portOpts = (d: Device) => [
     { value: '', label: '— unassigned —' },
-    ...d.ports.map((p) => ({ value: p.id, label: `${p.name}  (${p.speed}${used.has(p.id) ? ', in use' : ''})`, disabled: used.has(p.id) })),
+    ...d.ports.map((p) => {
+      const full = isPortFull(d, p.id, used);
+      return { value: p.id, label: `${p.name}  (${p.speed}${full ? ', in use' : ''})`, disabled: full };
+    }),
   ];
   const end = (d: Device, port: string | undefined, key: 'sourcePort' | 'targetPort') => (
     <div className="link-end">
@@ -273,6 +277,7 @@ function LinkInspector({ link: l, project }: { link: Link; project: Project }) {
         <span />
       </div>
       {end(t, l.targetPort, 'targetPort')}
+      {(isPassThrough(s) || isPassThrough(t)) && l.sourcePort && <LinkTrace project={project} deviceId={l.source} portId={l.sourcePort} />}
       <Field label="Medium">
         <Segmented<LinkType>
           value={l.type}
@@ -299,6 +304,24 @@ function LinkInspector({ link: l, project }: { link: Link; project: Project }) {
       <button className="btn danger wide" onClick={() => removeLinks([l.id])}>
         <Trash2 size={14} /> Delete link
       </button>
+    </div>
+  );
+}
+
+/** Full end-to-end run for a cable that touches a patch panel or wall jack. */
+function LinkTrace({ project, deviceId, portId }: { project: Project; deviceId: string; portId: string }) {
+  const full = tracePath(project, deviceId, portId);
+  return (
+    <div className="trace-box">
+      <div className="field-label">Full cable run</div>
+      <div className="trace-line">
+        {full.map((h, i) => (
+          <span key={i} className={isPassThrough(h.device) ? 'trace-hop pass' : 'trace-hop'}>
+            {i > 0 && <ArrowRight size={11} />}
+            {hopLabel(h)}
+          </span>
+        ))}
+      </div>
     </div>
   );
 }

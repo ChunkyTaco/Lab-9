@@ -11,6 +11,8 @@ import {
   ShieldCheck,
   Split,
   Network,
+  PlugZap,
+  RectangleHorizontal,
   Wifi,
   type LucideIcon,
 } from 'lucide-react';
@@ -190,8 +192,18 @@ export const KINDS: Record<DeviceKind, KindMeta> = {
     group: 'Infrastructure',
     ports: () => makePorts(24, { prefix: '', speed: '10G' }),
   },
+  jack: {
+    label: 'Wall Jack',
+    icon: RectangleHorizontal,
+    colors: ['#a8a29e', '#78716c'],
+    heightU: 0,
+    rackable: false,
+    model: 'Cat6A wall plate',
+    group: 'Infrastructure',
+    ports: () => makePorts(2, { prefix: '', speed: '10G' }),
+  },
   ups: {
-    label: 'UPS / PDU',
+    label: 'UPS',
     icon: BatteryCharging,
     colors: ['#facc15', '#ca8a04'],
     heightU: 2,
@@ -200,6 +212,37 @@ export const KINDS: Record<DeviceKind, KindMeta> = {
     group: 'Infrastructure',
     ports: () => [],
   },
+  pdu: {
+    label: 'PDU',
+    icon: PlugZap,
+    colors: ['#fb923c', '#c2410c'],
+    heightU: 1,
+    rackable: true,
+    model: 'Metered PDU 16A',
+    group: 'Infrastructure',
+    ports: () => [],
+  },
+};
+
+/** Patch panels and wall jacks pass a cable straight through: each port takes one cable on each side. */
+export const PASS_THROUGH_KINDS: DeviceKind[] = ['patch', 'jack'];
+export const isPassThrough = (d: { kind: DeviceKind }) => PASS_THROUGH_KINDS.includes(d.kind);
+
+/** UPS units and PDUs supply power to other devices through numbered outlets. */
+export const POWER_SOURCE_KINDS: DeviceKind[] = ['ups', 'pdu'];
+export const isPowerSource = (d: { kind: DeviceKind }) => POWER_SOURCE_KINDS.includes(d.kind);
+
+/** Typical draw used when a device has no explicit wattage. */
+export const DEFAULT_WATTS: Record<DeviceKind, number> = {
+  cloud: 0, router: 80, firewall: 120, switch: 150, lb: 200, server: 450, storage: 350,
+  ap: 0, pc: 0, phone: 0, camera: 0, patch: 0, jack: 0, ups: 60, pdu: 10,
+};
+export const deviceWatts = (d: Device) => d.powerW ?? DEFAULT_WATTS[d.kind];
+
+/** Defaults for new power sources: outlets and usable watts. */
+export const SOURCE_DEFAULTS: Partial<Record<DeviceKind, { outlets: number; capacityW: number }>> = {
+  ups: { outlets: 8, capacityW: 2700 },
+  pdu: { outlets: 12, capacityW: 3680 },
 };
 
 export const KIND_ORDER: DeviceKind[] = [
@@ -215,14 +258,18 @@ export const KIND_ORDER: DeviceKind[] = [
   'phone',
   'camera',
   'patch',
+  'jack',
   'ups',
+  'pdu',
 ];
 
 /** Kinds kept off the topology canvas by default (they rarely matter to the logical design). */
-export const INFRA_KINDS: DeviceKind[] = ['patch', 'ups'];
+export const INFRA_KINDS: DeviceKind[] = ['patch', 'jack', 'ups', 'pdu'];
 
 export function shownOnTopology(d: Device, links: { source: string; target: string }[]): boolean {
   if (d.hideOnTopology !== undefined) return !d.hideOnTopology;
+  // Patch panels and jacks are drawn as part of the cable they carry, so they stay hidden by default
+  if (isPassThrough(d)) return false;
   return !INFRA_KINDS.includes(d.kind) || links.some((l) => l.source === d.id || l.target === d.id);
 }
 
@@ -266,6 +313,7 @@ export function createDevice(kind: DeviceKind, position = { x: 0, y: 0 }, existi
     heightU: meta.heightU,
     position,
     ports: meta.ports(),
+    ...SOURCE_DEFAULTS[kind],
   };
 }
 

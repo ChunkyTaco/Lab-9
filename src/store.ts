@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { isPortFull, portUsage, syncAutoDescriptions } from './cabling';
 import { createDevice, uid } from './catalog';
 import { emptyProject, sampleProject } from './sample';
 import type { Area, Device, DeviceKind, Link, Port, Project, Rack, Selection, ViewId, Vlan } from './types';
@@ -107,9 +108,24 @@ export function usedPortIds(links: Link[]): Set<string> {
   return s;
 }
 
-function pickFreePort(device: Device, used: Set<string>): Port | undefined {
-  const free = device.ports.filter((p) => !used.has(p.id) && p.status !== 'disabled');
+function pickFreePort(device: Device, usage: Map<string, number>): Port | undefined {
+  const free = device.ports.filter((p) => !isPortFull(device, p.id, usage) && p.status !== 'disabled');
   return free.find((p) => p.kind !== 'mgmt' && p.kind !== 'console') ?? free[0];
+}
+
+function namesChanged(a: Project, b: Project) {
+  if (a.devices === b.devices) return false;
+  if (a.devices.length !== b.devices.length) return true;
+  return a.devices.some((d, i) => {
+    const e = b.devices[i];
+    return d.id !== e.id || d.name !== e.name || d.ports !== e.ports;
+  });
+}
+
+/** Ports used by `removed` links that no `remaining` link still uses. */
+function freedPorts(removed: Link[], remaining: Link[]): Set<string> {
+  const still = usedPortIds(remaining);
+  return new Set([...usedPortIds(removed)].filter((id) => !still.has(id)));
 }
 
 export const useStore = create<State>()(
@@ -118,8 +134,9 @@ export const useStore = create<State>()(
       /** Apply a change to the project, recording history unless record === false. */
       const mutate = (fn: (p: Project) => Project, record = true) => {
         const { project, past } = get();
-        const next = fn(project);
+        let next = fn(project);
         if (next === project) return;
+        if (next.links !== project.links || namesChanged(project, next)) next = syncAutoDescriptions(next);
         set(
           record
             ? { project: next, past: [...past, project].slice(-HISTORY_LIMIT), future: [] }
@@ -189,7 +206,7 @@ export const useStore = create<State>()(
           const del = new Set(ids);
           mutate((p) => {
             const removedLinks = p.links.filter((l) => del.has(l.source) || del.has(l.target));
-            const freed = usedPortIds(removedLinks);
+            const freed = freedPorts(removedLinks, p.links.filter((l) => !del.has(l.source) && !del.has(l.target)));
             return {
               ...p,
               devices: p.devices
@@ -225,7 +242,7 @@ export const useStore = create<State>()(
         addLink: (source, target, sourcePort, targetPort) => {
           if (source === target) return null;
           const { project } = get();
-          const used = usedPortIds(project.links);
+          const used = portUsage(project.links);
           const a = project.devices.find((d) => d.id === source);
           const b = project.devices.find((d) => d.id === target);
           if (!a || !b) return null;
@@ -260,7 +277,8 @@ export const useStore = create<State>()(
             if (!old) return p;
             const next = { ...old, ...patch };
             // Keep port status in sync when a link is re-patched to different ports
-            const freed = new Set([old.sourcePort, old.targetPort].filter((x) => x && x !== next.sourcePort && x !== next.targetPort));
+            const still = usedPortIds(p.links.filter((l) => l.id !== id));
+            const freed = new Set([old.sourcePort, old.targetPort].filter((x) => x && x !== next.sourcePort && x !== next.targetPort && !still.has(x)));
             const live = new Set([next.sourcePort, next.targetPort].filter(Boolean));
             return {
               ...p,
@@ -280,7 +298,7 @@ export const useStore = create<State>()(
         removeLinks: (ids) => {
           const del = new Set(ids);
           mutate((p) => {
-            const freed = usedPortIds(p.links.filter((l) => del.has(l.id)));
+            const freed = freedPorts(p.links.filter((l) => del.has(l.id)), p.links.filter((l) => !del.has(l.id)));
             return {
               ...p,
               links: p.links.filter((l) => !del.has(l.id)),
