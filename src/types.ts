@@ -109,6 +109,8 @@ export interface Vlan {
   /** CIDR, e.g. 10.0.20.0/24 */
   subnet?: string;
   gateway?: string;
+  /** DHCP pool, e.g. 10.0.20.100-10.0.20.199 */
+  dhcp?: string;
 }
 
 export type AreaKind = 'vlan' | 'zone' | 'site';
@@ -143,4 +145,4 @@ export type Selection =
   | { type: 'area'; id: string }
   | null;
 
-export type ViewId = 'topology' | 'racks' | 'ports';
+export type ViewId = 'topology' | 'racks' | 'ports' | 'addressing';

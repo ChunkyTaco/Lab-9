@@ -24,6 +24,7 @@ import { AreaMenu } from './AreaMenu';
 import { AreaNode, type AreaNodeType } from './AreaNode';
 import { INFRA_KINDS, KINDS, isPassThrough, shownOnTopology } from '../../catalog';
 import { hopLabel, tracePath } from '../../cabling';
+import { duplicateIps } from '../../ipam';
 import { KIND_MIME } from '../../components/Palette';
 import { useStore } from '../../store';
 import type { Device, DeviceKind, Port, Project } from '../../types';
@@ -131,6 +132,7 @@ function Flow() {
     () => project.devices.filter((d) => showHidden || shownOnTopology(d, project.links)),
     [project.devices, project.links, showHidden],
   );
+  const dupIps = useMemo(() => new Set(duplicateIps(project).keys()), [project]);
   const hiddenCount = useMemo(
     () => project.devices.filter((d) => !shownOnTopology(d, project.links)).length,
     [project.devices, project.links],
@@ -190,13 +192,13 @@ function Flow() {
           id: d.id,
           type: 'device' as const,
           position: old?.dragging ? old.position : d.position,
-          data: { device: d, linkCount: linkCounts.get(d.id) ?? 0, ghost: !shownOnTopology(d, project.links) },
+          data: { device: d, linkCount: linkCounts.get(d.id) ?? 0, ghost: !shownOnTopology(d, project.links), dupIp: dupIps.has(d.ip?.trim()) },
           selected: isSel('device', d.id, old),
         };
       });
       return [...areaNodes, ...deviceNodes];
     });
-  }, [visible, linkCounts, selection, project, hoverArea]);
+  }, [visible, linkCounts, selection, project, hoverArea, dupIps]);
 
   // Ctrl/Cmd+G groups the selected devices into a new zone
   useEffect(() => {

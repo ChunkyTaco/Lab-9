@@ -3,6 +3,7 @@ import { Inspector } from './components/Inspector';
 import { Palette } from './components/Palette';
 import { TopBar } from './components/TopBar';
 import { useStore } from './store';
+import { AddressingView } from './views/AddressingView';
 import { PortsView } from './views/PortsView';
 import { RackView } from './views/RackView';
 import { TopologyView } from './views/topology/TopologyView';
@@ -33,8 +34,8 @@ export function App() {
           e.preventDefault();
           useStore.getState().duplicateDevice(sel.id);
         }
-      } else if (!mod && ['1', '2', '3'].includes(e.key)) {
-        useStore.getState().setView((['topology', 'racks', 'ports'] as const)[Number(e.key) - 1]);
+      } else if (!mod && ['1', '2', '3', '4'].includes(e.key)) {
+        useStore.getState().setView((['topology', 'racks', 'ports', 'addressing'] as const)[Number(e.key) - 1]);
       } else if (e.key === 'Escape') {
         useStore.getState().select(null);
       }
@@ -61,6 +62,7 @@ export function App() {
           </div>
         )}
         {view === 'ports' && <PortsView />}
+        {view === 'addressing' && <AddressingView />}
       </div>
     </div>
   );

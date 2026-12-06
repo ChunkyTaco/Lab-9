@@ -1,15 +1,16 @@
 import { Handle, Position, useConnection, type Node, type NodeProps } from '@xyflow/react';
+import { TriangleAlert } from 'lucide-react';
 import { memo } from 'react';
 import { KINDS, STATUS_COLORS } from '../../catalog';
 import type { Device } from '../../types';
 import { DeviceIcon } from '../../components/DeviceIcon';
 
-export type DeviceNodeType = Node<{ device: Device; linkCount: number; ghost?: boolean }, 'device'>;
+export type DeviceNodeType = Node<{ device: Device; linkCount: number; ghost?: boolean; dupIp?: boolean }, 'device'>;
 
 const SIDES = [Position.Top, Position.Right, Position.Bottom, Position.Left];
 
 function DeviceNodeImpl({ id, data, selected }: NodeProps<DeviceNodeType>) {
-  const { device, linkCount, ghost } = data;
+  const { device, linkCount, ghost, dupIp } = data;
   // While a link is being dragged, the whole card becomes a drop target.
   const connecting = useConnection((c) => c.inProgress && c.fromNode.id !== id);
   const meta = KINDS[device.kind];
@@ -26,7 +27,10 @@ function DeviceNodeImpl({ id, data, selected }: NodeProps<DeviceNodeType>) {
       </div>
       <div className="device-node-body">
         <div className="device-node-name">{device.name}</div>
-        <div className="device-node-ip">{device.ip || meta.label}</div>
+        <div className={`device-node-ip ${dupIp ? 'dup' : ''}`} title={dupIp ? `Duplicate IP: another device also uses ${device.ip}` : undefined}>
+          {device.ip || meta.label}
+          {dupIp && <TriangleAlert size={11} />}
+        </div>
         {device.ports.length > 0 && (
           <div className="device-node-meta">
             <span>{usedPorts}/{device.ports.length} ports</span>

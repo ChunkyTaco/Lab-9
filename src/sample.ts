@@ -6,10 +6,10 @@ import type { Area, AreaKind, Device, DeviceKind, Link, LinkType, Port, Project,
 export const DEFAULT_VLANS: Vlan[] = [
   { id: 1, name: 'default', color: '#64748b' },
   { id: 10, name: 'Servers', color: '#10b981', subnet: '10.0.10.0/24', gateway: '10.0.10.1' },
-  { id: 20, name: 'Users', color: '#3b82f6', subnet: '10.0.20.0/24', gateway: '10.0.20.1' },
+  { id: 20, name: 'Users', color: '#3b82f6', subnet: '10.0.20.0/24', gateway: '10.0.20.1', dhcp: '10.0.20.150-10.0.20.249' },
   { id: 30, name: 'Voice', color: '#84cc16', subnet: '10.0.30.0/24', gateway: '10.0.30.1' },
   { id: 40, name: 'Cameras', color: '#ec4899', subnet: '10.0.40.0/24', gateway: '10.0.40.1' },
-  { id: 50, name: 'Wi-Fi', color: '#06b6d4', subnet: '10.0.50.0/23', gateway: '10.0.50.1' },
+  { id: 50, name: 'Wi-Fi', color: '#06b6d4', subnet: '10.0.50.0/23', gateway: '10.0.50.1', dhcp: '10.0.51.1-10.0.51.250' },
   { id: 99, name: 'Management', color: '#f59e0b', subnet: '10.0.99.0/24', gateway: '10.0.99.1' },
 ];
 
@@ -75,6 +75,8 @@ export function sampleProject(): Project {
   const pc = add('pc', 'ws-design-04', 1500, 740, { ip: '10.0.20.104' });
   const phone = add('phone', 'phone-2041', 1730, 740, { ip: '10.0.30.41' });
   const cam = add('camera', 'cam-lobby', 1730, 900, { ip: '10.0.40.8' });
+  // Same address as cam-lobby, to show the duplicate-IP warning
+  const cam2 = add('camera', 'cam-dock', 1960, 900, { ip: '10.0.40.8', notes: 'Installer reused the lobby camera config' });
   const laptop = add('pc', 'laptop-17', 1115, 900, { ip: '10.0.50.117', model: 'Laptop' });
   const branch = add('cloud', 'Branch Office', 900, 100, { model: 'Site-to-site VPN', ip: '198.51.100.10' });
 
@@ -121,6 +123,7 @@ export function sampleProject(): Project {
   link(acc1, 'Gi1/0/33', pp, '2', 'ethernet', '1G');
   link(pp, '2', jackLobby, '1', 'ethernet', '1G');
   link(jackLobby, '1', cam, 'eth1', 'ethernet', '1G');
+  link(acc1, 'Gi1/0/34', cam2, 'eth1', 'ethernet', '1G');
   links.push({ id: uid('l'), source: ap1.id, target: laptop.id, type: 'wireless', speed: 'Wi-Fi 7', label: 'SSID corp' });
   link(fw, 'eth1/2', branch, 'wan1', 'vpn', 'IPsec');
 
@@ -138,7 +141,7 @@ export function sampleProject(): Project {
       ...extra,
     });
   };
-  area('Floor 2', 'site', [acc1, ap1, ap2, laptop, pc, phone, cam], { notes: 'IDF closet, east wing' }, 26);
+  area('Floor 2', 'site', [acc1, ap1, ap2, laptop, pc, phone, cam, cam2], { notes: 'IDF closet, east wing' }, 26);
   area('Edge / Perimeter', 'zone', [inet, rtr, fw, branch], { color: '#f43f5e' });
   area('Server farm', 'vlan', [lb, web1, web2, db, nas], { vlanId: 10 });
   area('Corporate Wi-Fi', 'vlan', [ap1, ap2, laptop], { vlanId: 50 });

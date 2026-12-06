@@ -66,7 +66,7 @@ export function boundsFor(devices: Device[]): Pick<Area, 'position' | 'size'> | 
 
 // ---- IPv4 helpers ----------------------------------------------------------
 
-function ipToInt(ip: string): number | null {
+export function ipToInt(ip: string): number | null {
   const parts = ip.trim().split('.');
   if (parts.length !== 4) return null;
   let n = 0;

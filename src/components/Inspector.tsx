@@ -3,6 +3,7 @@ import { AREA_KINDS, areaColor, areaVlan, areasForDevice, ipInSubnet, vlanForIp 
 import { AreaInspector } from './AreaInspector';
 import { KINDS, LINK_STYLES, STATUS_COLORS, isPassThrough, shownOnTopology } from '../catalog';
 import { hopLabel, isPortFull, portUsage, tracePath } from '../cabling';
+import { nextFreeIp, suggestedVlan } from '../ipam';
 import { rackFits, useStore } from '../store';
 import type { Device, DeviceStatus, Link, LinkType, Project, Rack } from '../types';
 import { DeviceIcon } from './DeviceIcon';
@@ -135,6 +136,7 @@ function DeviceInspector({ device: d, project }: { device: Device; project: Proj
           <TextInput value={d.model} onCommit={(model) => updateDevice(d.id, { model })} />
         </Field>
       </div>
+      <IpHelper device={d} project={project} />
       <DeviceAreas device={d} project={project} />
       <Field
         label="Topology"
@@ -374,6 +376,38 @@ function RackInspector({ rack, project }: { rack: Rack; project: Project }) {
       <button className="btn danger wide" onClick={() => removeRack(rack.id)}>
         <Trash2 size={14} /> Delete rack
       </button>
+    </div>
+  );
+}
+
+/** Duplicate-address warning and a one-click next free address. */
+function IpHelper({ device: d, project }: { device: Device; project: Project }) {
+  const { updateDevice, setView } = useStore.getState();
+  if (d.kind === 'cloud' || isPassThrough(d) || d.kind === 'pdu') return null;
+  const dupes = d.ip ? project.devices.filter((x) => x.id !== d.id && x.ip?.trim() === d.ip.trim()) : [];
+  const vlan = (d.ip ? vlanForIp(project.vlans, d.ip) : undefined) ?? suggestedVlan(project, d);
+  const next = vlan ? nextFreeIp(project, vlan.id) : null;
+  if (!dupes.length && (d.ip || !next)) return null;
+  return (
+    <div className="ip-helper">
+      {dupes.length > 0 && (
+        <div className="ip-dupe">
+          <TriangleAlert size={12} /> {d.ip} is also used by {dupes.map((x) => x.name).join(', ')}
+        </div>
+      )}
+      {next && (dupes.length > 0 || !d.ip) && (
+        <div className="ip-suggest">
+          <span className="muted small">
+            Next free in VLAN {vlan!.id}: <b className="mono">{next}</b>
+          </span>
+          <button className="link-btn" onClick={() => updateDevice(d.id, { ip: next })}>
+            Use it
+          </button>
+          <button className="link-btn" onClick={() => setView('addressing')}>
+            Plan
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { Download, EthernetPort, FilePlus2, Moon, Pencil, Redo2, Server, Sparkles, Sun, Undo2, Upload, Workflow } from 'lucide-react';
+import { Binary, Download, EthernetPort, FilePlus2, Moon, Pencil, Redo2, Server, Sparkles, Sun, Undo2, Upload, Workflow } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import type { Project, ViewId } from '../types';
@@ -7,6 +7,7 @@ const VIEWS: { id: ViewId; label: string; icon: typeof Workflow }[] = [
   { id: 'topology', label: 'Topology', icon: Workflow },
   { id: 'racks', label: 'Racks', icon: Server },
   { id: 'ports', label: 'Ports', icon: EthernetPort },
+  { id: 'addressing', label: 'Addressing', icon: Binary },
 ];
 
 function isProject(x: unknown): x is Project {
