@@ -4,18 +4,18 @@ import { KINDS, STATUS_COLORS } from '../../catalog';
 import type { Device } from '../../types';
 import { DeviceIcon } from '../../components/DeviceIcon';
 
-export type DeviceNodeType = Node<{ device: Device; linkCount: number }, 'device'>;
+export type DeviceNodeType = Node<{ device: Device; linkCount: number; ghost?: boolean }, 'device'>;
 
 const SIDES = [Position.Top, Position.Right, Position.Bottom, Position.Left];
 
 function DeviceNodeImpl({ id, data, selected }: NodeProps<DeviceNodeType>) {
-  const { device, linkCount } = data;
+  const { device, linkCount, ghost } = data;
   // While a link is being dragged, the whole card becomes a drop target.
   const connecting = useConnection((c) => c.inProgress && c.fromNode.id !== id);
   const meta = KINDS[device.kind];
   const usedPorts = device.ports.filter((p) => p.status === 'up').length;
   return (
-    <div className={`device-node ${selected ? 'selected' : ''} ${connecting ? 'drop-target' : ''} status-${device.status}`} style={{ ['--accent' as string]: meta.colors[0] }}>
+    <div className={`device-node ${selected ? 'selected' : ''} ${connecting ? 'drop-target' : ''} ${ghost ? 'ghost' : ''} status-${device.status}`} style={{ ['--accent' as string]: meta.colors[0] }}>
       {SIDES.map((side) => (
         <Handle key={side} id={side} type="source" position={side} className="device-handle" />
       ))}

@@ -1,7 +1,7 @@
 import { ArrowLeftRight, Copy, EthernetPort, Server, Trash2, TriangleAlert } from 'lucide-react';
 import { AREA_KINDS, areaColor, areaVlan, areasForDevice, ipInSubnet, vlanForIp } from '../areas';
 import { AreaInspector } from './AreaInspector';
-import { KINDS, LINK_STYLES, STATUS_COLORS } from '../catalog';
+import { KINDS, LINK_STYLES, STATUS_COLORS, shownOnTopology } from '../catalog';
 import { rackFits, useStore, usedPortIds } from '../store';
 import type { Device, DeviceStatus, Link, LinkType, Project, Rack } from '../types';
 import { DeviceIcon } from './DeviceIcon';
@@ -111,7 +111,7 @@ function DeviceInspector({ device: d, project }: { device: Device; project: Proj
       </div>
       <div className="row-actions">
         {d.ports.length > 0 && (
-          <button className="btn" onClick={() => openPorts(d.id)}>
+          <button className="btn grow-btn" onClick={() => openPorts(d.id)}>
             <EthernetPort size={14} /> Ports
           </button>
         )}
@@ -135,6 +135,23 @@ function DeviceInspector({ device: d, project }: { device: Device; project: Proj
         </Field>
       </div>
       <DeviceAreas device={d} project={project} />
+      <Field
+        label="Topology"
+        hint={
+          d.hideOnTopology === undefined && !shownOnTopology(d, project.links)
+            ? `${meta.label}s are hidden by default. Its rack, ports and cables are unaffected.`
+            : 'Hiding only removes it from the topology canvas; rack, ports and cables are unaffected.'
+        }
+      >
+        <Segmented<'shown' | 'hidden'>
+          value={shownOnTopology(d, project.links) ? 'shown' : 'hidden'}
+          onChange={(v) => updateDevice(d.id, { hideOnTopology: v === 'hidden' })}
+          options={[
+            { value: 'shown', label: 'Shown' },
+            { value: 'hidden', label: 'Hidden' },
+          ]}
+        />
+      </Field>
       <Field label="Status">
         <Segmented<DeviceStatus>
           value={d.status}

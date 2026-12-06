@@ -218,6 +218,24 @@ export const KIND_ORDER: DeviceKind[] = [
   'ups',
 ];
 
+/** Kinds kept off the topology canvas by default (they rarely matter to the logical design). */
+export const INFRA_KINDS: DeviceKind[] = ['patch', 'ups'];
+
+export function shownOnTopology(d: Device, links: { source: string; target: string }[]): boolean {
+  if (d.hideOnTopology !== undefined) return !d.hideOnTopology;
+  return !INFRA_KINDS.includes(d.kind) || links.some((l) => l.source === d.id || l.target === d.id);
+}
+
+/** A free spot on the canvas for a device created outside the topology view (e.g. from a rack). */
+export function freeCanvasSpot(devices: Device[]): { x: number; y: number } {
+  if (!devices.length) return { x: 0, y: 0 };
+  const x = Math.max(...devices.map((d) => d.position.x)) + 260;
+  let y = Math.min(...devices.map((d) => d.position.y));
+  // Stack new devices in a column to the right of everything else
+  while (devices.some((d) => Math.abs(d.position.x - x) < 200 && Math.abs(d.position.y - y) < 90)) y += 110;
+  return { x, y };
+}
+
 export const LINK_STYLES: Record<LinkType, { color: string; dash?: string; label: string }> = {
   ethernet: { color: '#818cf8', label: 'Ethernet' },
   fiber: { color: '#f59e0b', label: 'Fiber' },

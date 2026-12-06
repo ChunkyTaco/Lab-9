@@ -17,12 +17,12 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { toPng } from 'html-to-image';
-import { Activity, Boxes, ImageDown, Maximize, Tag, Wand2 } from 'lucide-react';
+import { Activity, Eye, EyeOff, ImageDown, Maximize, Tag, Wand2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { DEVICE_H, DEVICE_W, areaColor, areaVlan, boundsFor, deviceInArea, ipInSubnet, nestedAreas, planVlanSync } from '../../areas';
 import { AreaMenu } from './AreaMenu';
 import { AreaNode, type AreaNodeType } from './AreaNode';
-import { KINDS } from '../../catalog';
+import { INFRA_KINDS, KINDS, shownOnTopology } from '../../catalog';
 import { KIND_MIME } from '../../components/Palette';
 import { useStore } from '../../store';
 import type { Device, DeviceKind, Project } from '../../types';
@@ -32,7 +32,6 @@ import { LinkEdge, type LinkEdgeType } from './LinkEdge';
 const nodeTypes = { device: DeviceNode, area: AreaNode };
 type FlowNode = DeviceNodeType | AreaNodeType;
 const edgeTypes = { link: LinkEdge };
-const INFRA: DeviceKind[] = ['patch', 'ups'];
 
 /**
  * Tidy-tree layout: BFS outward from the network edge (clouds, then routers),
@@ -117,8 +116,8 @@ function autoLayout(project: Project, visible: Device[]): Record<string, { x: nu
 
 function Flow() {
   const project = useStore((s) => s.project);
-  const showInfra = useStore((s) => s.showInfra);
-  const setShowInfra = useStore((s) => s.setShowInfra);
+  const showHidden = useStore((s) => s.showHidden);
+  const setShowHidden = useStore((s) => s.setShowHidden);
   const selection = useStore((s) => s.selection);
   const select = useStore((s) => s.select);
   const theme = useStore((s) => s.theme);
@@ -128,8 +127,12 @@ function Flow() {
   const [animate, setAnimate] = useState(true);
 
   const visible = useMemo(
-    () => project.devices.filter((d) => showInfra || !INFRA.includes(d.kind) || project.links.some((l) => l.source === d.id || l.target === d.id)),
-    [project.devices, project.links, showInfra],
+    () => project.devices.filter((d) => showHidden || shownOnTopology(d, project.links)),
+    [project.devices, project.links, showHidden],
+  );
+  const hiddenCount = useMemo(
+    () => project.devices.filter((d) => !shownOnTopology(d, project.links)).length,
+    [project.devices, project.links],
   );
 
   const linkCounts = useMemo(() => {
@@ -186,7 +189,7 @@ function Flow() {
           id: d.id,
           type: 'device' as const,
           position: old?.dragging ? old.position : d.position,
-          data: { device: d, linkCount: linkCounts.get(d.id) ?? 0 },
+          data: { device: d, linkCount: linkCounts.get(d.id) ?? 0, ghost: !shownOnTopology(d, project.links) },
           selected: isSel('device', d.id, old),
         };
       });
@@ -324,7 +327,8 @@ function Flow() {
     if (!kind || !KINDS[kind]) return;
     e.preventDefault();
     const pos = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
-    addDevice(kind, { x: Math.round(pos.x - 95), y: Math.round(pos.y - 32) });
+    // Dropping gear onto the canvas means you want it shown, even a UPS or patch panel
+    addDevice(kind, { x: Math.round(pos.x - 95), y: Math.round(pos.y - 32) }, INFRA_KINDS.includes(kind) ? { hideOnTopology: false } : undefined);
   };
 
   const runLayout = () => {
@@ -421,8 +425,13 @@ function Flow() {
           <button className={`chip ${animate ? 'on' : ''}`} onClick={() => setAnimate(!animate)} title="Animate traffic flow">
             <Activity size={14} /> Traffic
           </button>
-          <button className={`chip ${showInfra ? 'on' : ''}`} onClick={() => setShowInfra(!showInfra)} title="Show patch panels and UPS units">
-            <Boxes size={14} /> Infra
+          <button
+            className={`chip ${showHidden ? 'on' : ''}`}
+            onClick={() => setShowHidden(!showHidden)}
+            disabled={!hiddenCount && !showHidden}
+            title={hiddenCount ? `Show the ${hiddenCount} device(s) hidden from the topology, faded, so you can un-hide them` : 'No hidden devices'}
+          >
+            {showHidden ? <Eye size={14} /> : <EyeOff size={14} />} Hidden{hiddenCount ? ` (${hiddenCount})` : ''}
           </button>
           <span className="toolbar-sep" />
           <AreaMenu />

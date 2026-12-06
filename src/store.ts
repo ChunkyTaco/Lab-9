@@ -24,12 +24,13 @@ interface State {
   theme: 'dark' | 'light';
   /** Device whose faceplate is shown in the Ports view */
   portsDeviceId: string | null;
-  showInfra: boolean;
+  /** Show devices that are hidden from the topology, ghosted, so they can be un-hidden */
+  showHidden: boolean;
 
   setView: (v: ViewId) => void;
   select: (s: Selection) => void;
   toggleTheme: () => void;
-  setShowInfra: (v: boolean) => void;
+  setShowHidden: (v: boolean) => void;
   openPorts: (deviceId: string) => void;
 
   undo: () => void;
@@ -42,7 +43,7 @@ interface State {
   newProject: () => void;
   loadSample: () => void;
 
-  addDevice: (kind: DeviceKind, position: { x: number; y: number }) => string;
+  addDevice: (kind: DeviceKind, position: { x: number; y: number }, extra?: Partial<Device>) => string;
   updateDevice: (id: string, patch: Partial<Device>) => void;
   moveDevices: (positions: Record<string, { x: number; y: number }>) => void;
   removeDevices: (ids: string[]) => void;
@@ -138,12 +139,12 @@ export const useStore = create<State>()(
         selection: null,
         theme: 'dark',
         portsDeviceId: null,
-        showInfra: false,
+        showHidden: false,
 
         setView: (view) => set({ view }),
         select: (selection) => set({ selection }),
         toggleTheme: () => set({ theme: get().theme === 'dark' ? 'light' : 'dark' }),
-        setShowInfra: (showInfra) => set({ showInfra }),
+        setShowHidden: (showHidden) => set({ showHidden }),
         openPorts: (deviceId) => set({ portsDeviceId: deviceId, view: 'ports', selection: { type: 'device', id: deviceId } }),
 
         undo: () => {
@@ -169,8 +170,8 @@ export const useStore = create<State>()(
         newProject: () => get().loadProject(emptyProject()),
         loadSample: () => get().loadProject(sampleProject()),
 
-        addDevice: (kind, position) => {
-          const d = createDevice(kind, position, get().project.devices);
+        addDevice: (kind, position, extra) => {
+          const d = { ...createDevice(kind, position, get().project.devices), ...extra };
           mutate((p) => ({ ...p, devices: [...p.devices, d] }));
           set({ selection: { type: 'device', id: d.id } });
           return d.id;
@@ -410,7 +411,7 @@ export const useStore = create<State>()(
     },
     {
       name: STORAGE_KEY,
-      partialize: (s) => ({ project: s.project, theme: s.theme, view: s.view, showInfra: s.showInfra }),
+      partialize: (s) => ({ project: s.project, theme: s.theme, view: s.view, showHidden: s.showHidden }),
       merge: (persisted, current) => {
         const p = persisted as Partial<State> | undefined;
         return { ...current, ...p, project: p?.project ? normalizeProject(p.project) : current.project };

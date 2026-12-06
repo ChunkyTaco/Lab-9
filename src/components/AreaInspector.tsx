@@ -131,7 +131,7 @@ export function AreaInspector({ area: a, project }: { area: Area; project: Proje
 
       <div className="row-actions">
         <button
-          className="btn"
+          className="btn grow-btn"
           disabled={!members.length}
           onClick={() => {
             const b = boundsFor(members);

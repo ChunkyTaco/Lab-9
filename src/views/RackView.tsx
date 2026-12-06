@@ -1,6 +1,6 @@
-import { Plus } from 'lucide-react';
+import { Eye, EyeOff, Plus } from 'lucide-react';
 import { useState, type DragEvent } from 'react';
-import { KINDS, STATUS_COLORS } from '../catalog';
+import { KINDS, STATUS_COLORS, freeCanvasSpot, shownOnTopology } from '../catalog';
 import { KIND_MIME, Palette } from '../components/Palette';
 import { DeviceIcon } from '../components/DeviceIcon';
 import { rackFits, useStore } from '../store';
@@ -68,7 +68,9 @@ function Faceplate({ device }: { device: Device }) {
 
 function RackUnitDevice({ device, rack }: { device: Device; rack: Rack }) {
   const selection = useStore((s) => s.selection);
-  const { select, openPorts } = useStore.getState();
+  const links = useStore((s) => s.project.links);
+  const { select, openPorts, updateDevice } = useStore.getState();
+  const onTopology = shownOnTopology(device, links);
   const h = Math.max(1, device.heightU);
   const top = (rack.heightU - (device.rack!.u + h - 1)) * U_PX;
   const meta = KINDS[device.kind];
@@ -98,6 +100,16 @@ function RackUnitDevice({ device, rack }: { device: Device; rack: Rack }) {
         {h > 1 && <small>{device.model}</small>}
       </span>
       <Faceplate device={device} />
+      <button
+        className={`rack-topo-toggle ${onTopology ? '' : 'off'}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          updateDevice(device.id, { hideOnTopology: onTopology });
+        }}
+        title={onTopology ? 'Shown on the topology. Click to hide it there.' : 'Hidden from the topology. Click to show it.'}
+      >
+        {onTopology ? <Eye size={11} /> : <EyeOff size={11} />}
+      </button>
       <span className="rack-ear" />
     </div>
   );
@@ -149,8 +161,8 @@ function RackColumn({ rack }: { rack: Rack }) {
       const h = Math.max(1, KINDS[kind].heightU);
       const u = uFromEvent(e, h);
       if (!rackFits(project, rack.id, u, h)) return flash(e.currentTarget as HTMLElement);
-      const newId = addDevice(kind, { x: 0, y: 0 });
-      placeInRack(newId, rack.id, u);
+      // Created already mounted (one undo step), beside the existing topology rather than on top of it
+      addDevice(kind, freeCanvasSpot(project.devices), { heightU: h, rack: { rackId: rack.id, u } });
     }
   };
 

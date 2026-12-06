@@ -54,6 +54,11 @@ export interface Device {
   position: { x: number; y: number };
   rack?: RackPlacement;
   ports: Port[];
+  /**
+   * Whether the device is drawn on the topology canvas. When unset, UPS units and
+   * patch panels are hidden unless cabled, and everything else is shown.
+   */
+  hideOnTopology?: boolean;
 }
 
 export type LinkType = 'ethernet' | 'fiber' | 'wireless' | 'vpn';

@@ -464,7 +464,7 @@ select.input {
   display: flex;
   gap: 6px;
 }
-.row-actions .btn:first-child {
+.row-actions .btn.grow-btn {
   flex: 1;
 }
 
@@ -2143,4 +2143,50 @@ select.input {
 .add-preview.bad {
   color: #f59e0b;
   background: rgba(245, 158, 11, 0.1);
+}
+
+/* Topology visibility */
+.device-node.ghost {
+  opacity: 0.42;
+  border-style: dashed;
+  box-shadow: none;
+}
+.device-node.ghost.selected {
+  opacity: 0.75;
+}
+.chip:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.chip:disabled:hover {
+  background: transparent;
+  color: var(--text-2);
+}
+.rack-topo-toggle {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-right: 2px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  padding: 0;
+  background: rgba(0, 0, 0, 0.35);
+  color: #cbd5e1;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.rack-device:hover .rack-topo-toggle,
+.rack-device.selected .rack-topo-toggle,
+.rack-topo-toggle.off {
+  opacity: 1;
+}
+.rack-topo-toggle.off {
+  color: #64748b;
+  background: transparent;
+}
+.rack-topo-toggle:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
 }
