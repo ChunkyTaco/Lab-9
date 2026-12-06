@@ -1,5 +1,5 @@
-import { Download, EthernetPort, FilePlus2, Moon, Redo2, Server, Sparkles, Sun, Undo2, Upload, Workflow } from 'lucide-react';
-import { useRef } from 'react';
+import { Download, EthernetPort, FilePlus2, Moon, Pencil, Redo2, Server, Sparkles, Sun, Undo2, Upload, Workflow } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import type { Project, ViewId } from '../types';
 
@@ -50,7 +50,7 @@ export function TopBar() {
         </div>
         <div>
           <div className="brand-name">NetworkDraft</div>
-          <div className="brand-project">{name}</div>
+          <ProjectName name={name} />
         </div>
       </div>
 
@@ -100,5 +100,51 @@ export function TopBar() {
         />
       </div>
     </header>
+  );
+}
+
+/** Project name under the logo: double-click to rename. Enter or clicking away saves, Escape cancels. */
+function ProjectName({ name }: { name: string }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(name);
+
+  useEffect(() => {
+    document.title = name ? `${name} · NetworkDraft` : 'NetworkDraft';
+  }, [name]);
+
+  const commit = () => {
+    const v = draft.trim();
+    if (v && v !== name) useStore.getState().setProjectName(v);
+    setEditing(false);
+  };
+
+  if (editing)
+    return (
+      <input
+        className="brand-project-input"
+        value={draft}
+        autoFocus
+        maxLength={80}
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit();
+          if (e.key === 'Escape') setEditing(false);
+        }}
+      />
+    );
+  return (
+    <div
+      className="brand-project"
+      title="Double-click to rename"
+      onDoubleClick={() => {
+        setDraft(name);
+        setEditing(true);
+      }}
+    >
+      <span>{name}</span>
+      <Pencil size={10} />
+    </div>
   );
 }

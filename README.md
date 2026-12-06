@@ -24,7 +24,7 @@ npm run dev       # http://localhost:5173
 npm run build     # type-check + production bundle in dist/
 ```
 
-Projects save to your browser's localStorage automatically. Use the toolbar to save or open a `.networkdraft.json` file (older `.netcanvas.json` files still open), start a blank project, or reload the sample network.
+Double-click the project name under the logo to rename it. Projects save to your browser's localStorage automatically. Use the toolbar to save or open a `.networkdraft.json` file (older `.netcanvas.json` files still open), start a blank project, or reload the sample network.
 
 **Shortcuts:**
 - `Ctrl/Cmd+Z`: undo. `Ctrl/Cmd+Shift+Z` or `Ctrl+Y`: redo.
