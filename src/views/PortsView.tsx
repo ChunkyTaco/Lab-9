@@ -1,10 +1,12 @@
-import { Cable, ChevronDown, Plus, RotateCcw, Search, Trash2, Unplug, Zap } from 'lucide-react';
+import { Cable, ChevronDown, FileCode2, Plus, RotateCcw, Search, Trash2, Unplug, Zap } from 'lucide-react';
 import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { parseCidr } from '../areas';
 import { AddPorts } from './AddPorts';
 import { hopLabel, isAutoDescription, isPortFull, linksOnPort, portCapacity, portUsage, tracePath } from '../cabling';
 import { KINDS, STATUS_COLORS, isPassThrough, parseVlanList } from '../catalog';
+import { ConfigModal } from '../components/ConfigModal';
 import { DeviceIcon } from '../components/DeviceIcon';
+import { hasConfig } from '../exporters/ios';
 import { Field, Segmented, Select, TextInput } from '../components/fields';
 import { useStore } from '../store';
 import type { Device, Port, PortKind, PortMode, PortStatus, Project, Vlan } from '../types';
@@ -515,6 +517,7 @@ export function PortsView() {
   const [colorBy, setColorBy] = useState<ColorBy>('vlan');
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
+  const [showConfig, setShowConfig] = useState(false);
 
   const candidates = project.devices
     .filter((d) => d.ports.length >= 4 || isPassThrough(d))
@@ -639,6 +642,11 @@ export function PortsView() {
               <button className="btn" onClick={() => setSel(new Set(device.ports.map((p) => p.id)))}>
                 Select all
               </button>
+              {hasConfig(device) && (
+                <button className="btn" onClick={() => setShowConfig(true)} title="Generate a Cisco IOS-style config from these ports">
+                  <FileCode2 size={14} /> Config
+                </button>
+              )}
               <AddPorts device={device} />
             </div>
 
@@ -728,6 +736,7 @@ export function PortsView() {
         )}
       </main>
 
+      {showConfig && device && <ConfigModal deviceId={device.id} onClose={() => setShowConfig(false)} />}
       <aside className="panel inspector">
         {device && selectedPorts.length > 0 ? (
           <PortEditor device={device} ports={selectedPorts} project={project} onClear={() => setSel(new Set())} />
