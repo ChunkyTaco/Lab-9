@@ -1,6 +1,7 @@
 import { Binary, Download, EthernetPort, FilePlus2, Moon, Pencil, Redo2, Server, Sparkles, Sun, Undo2, Upload, Workflow } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
+import { ExportMenu } from './ExportMenu';
 import type { Project, ViewId } from '../types';
 
 const VIEWS: { id: ViewId; label: string; icon: typeof Workflow }[] = [
@@ -84,6 +85,7 @@ export function TopBar() {
         <button className="icon-btn" onClick={exportJson} title="Save project file">
           <Download size={16} />
         </button>
+        <ExportMenu />
         <span className="toolbar-sep" />
         <button className="icon-btn" onClick={toggleTheme} title="Toggle theme">
           {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}

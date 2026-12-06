@@ -2798,3 +2798,125 @@ select.input {
     flex-direction: row;
   }
 }
+
+.menu.right {
+  left: auto;
+  right: 0;
+  transform: none;
+  width: 300px;
+}
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.menu-row .menu-item {
+  flex: 1;
+}
+.menu-row .link-btn {
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.menu-item:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.export-btn {
+  height: 32px;
+  padding: 0 10px;
+  gap: 6px;
+}
+.export-btn.on {
+  border-color: var(--accent);
+}
+.data-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.data-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.data-card:hover {
+  border-color: var(--accent);
+}
+.data-card > svg:first-child {
+  color: #22c55e;
+  flex: none;
+}
+.data-card .grow {
+  flex: 1;
+}
+.import-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.import-source {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.import-source .grow {
+  flex: 1;
+}
+.import-text {
+  width: 100%;
+  min-height: 180px;
+  resize: vertical;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.import-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+.import-preview ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.ok-text {
+  color: #22c55e;
+}
+.report-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  font-size: 13px;
+  cursor: pointer;
+}
+@media (max-width: 720px) {
+  .data-grid,
+  .report-options {
+    grid-template-columns: 1fr;
+  }
+}

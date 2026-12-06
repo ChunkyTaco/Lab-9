@@ -42,6 +42,8 @@ interface State {
   setProjectName: (name: string) => void;
   loadProject: (p: Project) => void;
   newProject: () => void;
+  /** Replace the project with an edited copy as one undo step (CSV import). */
+  applyProject: (p: Project) => void;
   loadSample: () => void;
 
   addDevice: (kind: DeviceKind, position: { x: number; y: number }, extra?: Partial<Device>) => string;
@@ -185,6 +187,7 @@ export const useStore = create<State>()(
           set({ project: normalizeProject(project), selection: null, portsDeviceId: null });
         },
         newProject: () => get().loadProject(emptyProject()),
+        applyProject: (next) => mutate(() => normalizeProject(next)),
         loadSample: () => get().loadProject(sampleProject()),
 
         addDevice: (kind, position, extra) => {
