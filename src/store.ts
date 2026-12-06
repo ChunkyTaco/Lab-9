@@ -211,6 +211,8 @@ export const useStore = create<State>()(
               ...p,
               devices: p.devices
                 .filter((d) => !del.has(d.id))
+                // Unplug anything that was fed from a deleted UPS / PDU
+                .map((d) => (d.feeds?.some((f) => del.has(f.sourceId)) ? { ...d, feeds: d.feeds.filter((f) => !del.has(f.sourceId)) } : d))
                 .map((d) =>
                   d.ports.some((pt) => freed.has(pt.id))
                     ? { ...d, ports: d.ports.map((pt) => (freed.has(pt.id) ? { ...pt, status: 'down' as const } : pt)) }

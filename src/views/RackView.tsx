@@ -1,4 +1,5 @@
-import { Eye, EyeOff, Plus } from 'lucide-react';
+import { Eye, EyeOff, PlugZap, Plus } from 'lucide-react';
+import { fmtW, loadLevel, rackPower, sourceLoad } from '../power';
 import { useState, type DragEvent } from 'react';
 import { KINDS, STATUS_COLORS, freeCanvasSpot, shownOnTopology } from '../catalog';
 import { KIND_MIME, Palette } from '../components/Palette';
@@ -61,9 +62,29 @@ function Faceplate({ device }: { device: Device }) {
           </span>
         </div>
       );
+    case 'pdu':
+      return <PduFace device={device} />;
     default:
       return null;
   }
+}
+
+/** PDU outlets, lit where something is plugged in. */
+function PduFace({ device }: { device: Device }) {
+  const project = useStore((s) => s.project);
+  const l = sourceLoad(project, device);
+  const lvl = loadLevel(l.load, l.capacity);
+  return (
+    <div className="fp-pdu">
+      <span className={`fp-lcd lvl-${lvl}`}>{fmtW(l.load)}</span>
+      <span className="fp-outlets">
+        {Array.from({ length: Math.min(l.outlets, 24) }, (_, i) => {
+          const u = l.byOutlet.get(i + 1);
+          return <i key={i} className={u ? 'on' : ''} title={`#${i + 1} ${u ? u.map((x) => x.device.name).join(', ') : 'free'}`} />;
+        })}
+      </span>
+    </div>
+  );
 }
 
 function RackUnitDevice({ device, rack }: { device: Device; rack: Rack }) {
@@ -122,6 +143,7 @@ function RackColumn({ rack }: { rack: Rack }) {
   const [hover, setHover] = useState<{ u: number; h: number; ok: boolean } | null>(null);
   const devices = project.devices.filter((d) => d.rack?.rackId === rack.id);
   const used = devices.reduce((s, d) => s + Math.max(1, d.heightU), 0);
+  const power = rackPower(project, rack);
 
   const dragHeight = (e: DragEvent): number => {
     const t = e.dataTransfer.types.find((x) => x.startsWith(`${DEVICE_MIME}-h`));
@@ -179,6 +201,12 @@ function RackColumn({ rack }: { rack: Rack }) {
         </div>
         <div className="rack-util-text">
           {used}/{rack.heightU}U used
+          {power.draw > 0 && (
+            <span className={`rack-power lvl-${loadLevel(power.draw, power.budget ?? 0)}`} title={power.budget ? `Power budget ${fmtW(power.budget)}` : 'Estimated draw'}>
+              <PlugZap size={11} /> {fmtW(power.draw)}
+              {power.budget ? ` / ${fmtW(power.budget)}` : ''}
+            </span>
+          )}
         </div>
       </button>
       <div className="rack-frame">

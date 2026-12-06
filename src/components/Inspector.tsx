@@ -7,6 +7,7 @@ import { nextFreeIp, suggestedVlan } from '../ipam';
 import { rackFits, useStore } from '../store';
 import type { Device, DeviceStatus, Link, LinkType, Project, Rack } from '../types';
 import { DeviceIcon } from './DeviceIcon';
+import { PowerPanel, RackPowerPanel } from './PowerPanel';
 import { Field, Segmented, Select, TextInput } from './fields';
 
 const SPEEDS = ['100M', '1G', '2.5G', '5G', '10G', '25G', '40G', '100G', 'Wi-Fi 6', 'Wi-Fi 7', 'IPsec', 'WireGuard'];
@@ -237,6 +238,7 @@ function DeviceInspector({ device: d, project }: { device: Device; project: Proj
         })}
       </div>
 
+      <PowerPanel device={d} project={project} />
       <Field label="Notes">
         <TextInput multiline value={d.notes} placeholder="Serial, warranty, owner…" onCommit={(notes) => updateDevice(d.id, { notes })} />
       </Field>
@@ -373,6 +375,7 @@ function RackInspector({ rack, project }: { rack: Rack; project: Project }) {
         ))}
         {!devices.length && <div className="muted small">Empty rack. Drag devices into it.</div>}
       </div>
+      <RackPowerPanel rack={rack} project={project} />
       <button className="btn danger wide" onClick={() => removeRack(rack.id)}>
         <Trash2 size={14} /> Delete rack
       </button>

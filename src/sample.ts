@@ -39,9 +39,9 @@ export function sampleProject(): Project {
     links.push({ id: uid('l'), source: a.id, target: b.id, sourcePort: port(a, ap).id, targetPort: port(b, bp).id, type, speed });
   };
 
-  const rackA = { id: uid('r'), name: 'Rack A01', heightU: 42, location: 'Data Center · Row A' };
-  const rackB = { id: uid('r'), name: 'Rack A02', heightU: 42, location: 'Data Center · Row A' };
-  const idf = { id: uid('r'), name: 'IDF Floor 2', heightU: 18, location: 'Floor 2 · Closet' };
+  const rackA = { id: uid('r'), name: 'Rack A01', heightU: 42, location: 'Data Center · Row A', powerBudgetW: 3000 };
+  const rackB = { id: uid('r'), name: 'Rack A02', heightU: 42, location: 'Data Center · Row A', powerBudgetW: 5000 };
+  const idf = { id: uid('r'), name: 'IDF Floor 2', heightU: 18, location: 'Floor 2 · Closet', powerBudgetW: 1500 };
 
   const inet = add('cloud', 'Internet', 620, -60, { model: 'ISP Uplink · 1 Gbps', ip: '203.0.113.1' });
   const rtr = add('router', 'edge-rtr-01', 620, 100, { ip: '203.0.113.2', rack: { rackId: rackA.id, u: 40 } });
@@ -57,8 +57,12 @@ export function sampleProject(): Project {
   const db = add('server', 'db-01', 420, 740, { ip: '10.0.10.21', model: 'Rack Server R760', rack: { rackId: rackB.id, u: 29 } });
   const nas = add('storage', 'nas-01', 650, 740, { ip: '10.0.10.30', rack: { rackId: rackB.id, u: 25 } });
   add('patch', 'patch-a01', -300, 100, { rack: { rackId: rackA.id, u: 38 } });
-  add('ups', 'ups-a01', -300, 240, { rack: { rackId: rackA.id, u: 1 }, notes: 'Runtime ~18 min at current load' });
-  add('ups', 'ups-a02', -300, 380, { rack: { rackId: rackB.id, u: 1 } });
+  const upsA = add('ups', 'ups-a01', -300, 240, { rack: { rackId: rackA.id, u: 1 }, notes: 'Runtime ~18 min at current load' });
+  const upsB = add('ups', 'ups-a02', -300, 380, { rack: { rackId: rackB.id, u: 1 } });
+  const pduA = add('pdu', 'pdu-a01-a', -520, 240, { rack: { rackId: rackA.id, u: 5 }, feeds: [{ sourceId: upsA.id, outlet: 1 }] });
+  const pduA2 = add('pdu', 'pdu-a01-b', -520, 380, { rack: { rackId: rackA.id, u: 6 }, notes: 'B feed, utility circuit 14' });
+  const pduB = add('pdu', 'pdu-a02-a', -740, 240, { rack: { rackId: rackB.id, u: 5 }, feeds: [{ sourceId: upsB.id, outlet: 1 }] });
+  const pduB2 = add('pdu', 'pdu-a02-b', -740, 380, { rack: { rackId: rackB.id, u: 6 }, notes: 'B feed, utility circuit 15' });
 
   const acc1 = add('switch', 'access-sw-01', 1300, 560, { ip: '10.0.99.11', rack: { rackId: idf.id, u: 16 } });
   const acc2 = add('switch', 'access-sw-02', 1020, 400, {
@@ -69,7 +73,8 @@ export function sampleProject(): Project {
   const pp = add('patch', 'patch-idf2', 2050, 560, { rack: { rackId: idf.id, u: 17 } });
   const jackDesk = add('jack', 'jack-2.14', 2050, 820, { notes: 'Design studio, desk 4' });
   const jackLobby = add('jack', 'jack-2.02', 2280, 820, { notes: 'Lobby ceiling' });
-  add('ups', 'ups-idf2', 2050, 700, { rack: { rackId: idf.id, u: 1 } });
+  const upsIdf = add('ups', 'ups-idf2', 2050, 700, { rack: { rackId: idf.id, u: 1 }, outlets: 6, capacityW: 1500 });
+  const pduIdf = add('pdu', 'pdu-idf2', 2280, 700, { rack: { rackId: idf.id, u: 4 }, outlets: 8, capacityW: 1800, feeds: [{ sourceId: upsIdf.id, outlet: 1 }] });
   const ap1 = add('ap', 'ap-floor2-east', 1000, 740, { ip: '10.0.50.21' });
   const ap2 = add('ap', 'ap-floor2-west', 1230, 740, { ip: '10.0.50.22' });
   const pc = add('pc', 'ws-design-04', 1500, 740, { ip: '10.0.20.104' });
@@ -79,6 +84,21 @@ export function sampleProject(): Project {
   const cam2 = add('camera', 'cam-dock', 1960, 900, { ip: '10.0.40.8', notes: 'Installer reused the lobby camera config' });
   const laptop = add('pc', 'laptop-17', 1115, 900, { ip: '10.0.50.117', model: 'Laptop' });
   const branch = add('cloud', 'Branch Office', 900, 100, { model: 'Site-to-site VPN', ip: '198.51.100.10' });
+
+  // --- Power: A+B feeds for redundant gear --------------------------------------
+  const feed = (d: Device, ...f: [Device, number][]) => (d.feeds = f.map(([src, outlet]) => ({ sourceId: src.id, outlet })));
+  feed(rtr, [pduA, 1]);
+  feed(fw, [pduA, 2], [pduA2, 2]);
+  feed(core, [pduA, 3], [pduA2, 3]);
+  feed(lb, [pduB, 1], [pduB2, 1]);
+  feed(web1, [pduB, 2], [pduB2, 2]);
+  feed(web2, [pduB, 3], [pduB2, 3]);
+  feed(db, [pduB, 4], [pduB2, 4]);
+  feed(nas, [pduB, 5], [pduB2, 5]);
+  feed(acc1, [pduIdf, 1]);
+  feed(acc2, [pduIdf, 2]);
+  db.powerW = 750;
+  acc1.powerW = 480; // includes PoE budget for phones, APs and cameras
 
   // --- Port configuration ---------------------------------------------------
   cfg(core, range('Te1/1/', 1, 4), { mode: 'trunk', allowed: 'all', vlan: 1 });
